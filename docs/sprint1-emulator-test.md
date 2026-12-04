@@ -51,8 +51,8 @@ pico-cli files pull /sdcard/Android/data/com.ruscellaimmersive.picodisx/files/di
 
 | Action | Keyboard / mouse (Editor, emulator) | Controller | Hands |
 |---|---|---|---|
-| Caddie throw | Space or left click: press, drag down for power, sideways for curve, release | Right trigger, same motion with the ray | Pinch, same motion |
-| Hold to charge (gaze only) | Hold Space without moving the view | Hold trigger without moving | Hold pinch |
+| Caddie throw | Left click (or Space): press, drag back like a slingshot. Drag length is power, the sideways part is curve. Release to throw | Right trigger, same motion with the ray | Pinch, same motion |
+| Hold to charge (head gaze only, no controller or hands) | - | - | Hold the press without moving your head |
 | Backhand / forehand | F | Right B | (detected from the throw) |
 | Next disc | Tab | Right A | Reach into the bag at your hip |
 | Real throw | - | Hold grip near the bag, swing, let go | Make a fist near the bag, swing, open the hand |

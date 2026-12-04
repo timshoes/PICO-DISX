@@ -301,7 +301,7 @@ namespace DiscGolf.Diagnostics
             foreach (var kv in _network) sb.AppendLine($"  {kv.Key}: {kv.Value}");
 
             sb.AppendLine();
-            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | F backhand/forehand | Tab disc | Space or click: Caddie throw");
+            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
             sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | stick click panel.  Right: A disc | B backhand/forehand");
             return sb.ToString();
         }

@@ -6,10 +6,11 @@ using UnityEngine.InputSystem;
 namespace DiscGolf.Throwing
 {
     /// <summary>
-    /// Caddie mode: aim and flick. Point at a landing spot (controller ray, hand ray, mouse in the
-    /// Editor, or head gaze), press and pull back to set power, slide sideways to add hyzer or
-    /// anhyzer, let go to throw. If the aim can't be dragged (head gaze only), holding the press
-    /// charges power instead. This is how judges will play in the PICO Emulator, so it is a full
+    /// Caddie mode: aim and flick, like a slingshot. Point at a landing spot (controller ray, hand
+    /// ray, mouse in the Editor, or head gaze), press, then drag: how far you drag sets power, and
+    /// how far sideways you drag bends the throw (hyzer or anhyzer). Let go to throw. Dragging
+    /// sideways alone still throws. Only when the aim is head gaze with nothing to drag with does
+    /// holding the press charge power instead. This is how judges will play in the PICO Emulator, so it is a full
     /// input mode, not a debug fallback.
     /// </summary>
     public class CaddieThrowSource : ThrowSourceBase
@@ -23,7 +24,7 @@ namespace DiscGolf.Throwing
         public HandThrowSource Hands;
 
         [Header("Feel")]
-        [Tooltip("Degrees of pull-down (or mouse drag) for full power.")]
+        [Tooltip("Degrees of drag (down and/or sideways) for full power.")]
         public float FullPowerDragDegrees = 18f;
         [Tooltip("Degrees of sideways drag for full hyzer or anhyzer.")]
         public float FullCurveDragDegrees = 15f;
@@ -47,10 +48,13 @@ namespace DiscGolf.Throwing
         public float Curve { get; private set; }
         public Vector3 AimPoint { get; private set; }
         public string AimSource { get; private set; } = "-";
+        /// <summary>Last thing worth telling the player, e.g. why a release didn't throw.</summary>
+        public string Hint { get; private set; } = "";
 
         InputAction _press, _toggleType, _cycleDisc;
         bool _pressed;
         bool _dragged;
+        bool _gazeCharge;         // aim is head gaze only: holding charges power
         float _pressTime;
         Vector2 _pressAngles;     // yaw, pitch of the aim ray at press
         Vector3 _lockedAim;       // landing point locked at press
@@ -130,29 +134,35 @@ namespace DiscGolf.Throwing
                     _pressTime = Time.time;
                     _pressAngles = angles;
                     _lockedAim = AimPoint;
+                    _gazeCharge = AimSource == "head gaze";
+                    Hint = "";
                 }
             }
             else
             {
                 float pull = _pressAngles.y - angles.y;              // looking/pointing down = pulling back
                 float side = Mathf.DeltaAngle(_pressAngles.x, angles.x);
-                if (Mathf.Abs(pull) > 2f || Mathf.Abs(side) > 2f) _dragged = true;
+                if (Mathf.Abs(pull) > 1f || Mathf.Abs(side) > 1f) _dragged = true;
 
-                if (_dragged)
+                if (_gazeCharge && !_dragged)
                 {
-                    Power = Mathf.Clamp01(pull / FullPowerDragDegrees);
-                    Curve = Mathf.Clamp(side / FullCurveDragDegrees, -1f, 1f);
+                    // Head gaze only: hold to charge, ping-pong so a late release isn't stuck at full.
+                    Power = Mathf.PingPong((Time.time - _pressTime) / ChargeSeconds, 1f);
                 }
                 else
                 {
-                    // Hold to charge: ping-pong so a late release isn't stuck at full power.
-                    Power = Mathf.PingPong((Time.time - _pressTime) / ChargeSeconds, 1f);
+                    // Slingshot: drag length is power, the sideways part is curve. Dragging up
+                    // (away from the player) adds nothing, so a sideways drag still throws.
+                    float back = Mathf.Max(pull, 0f);
+                    Power = Mathf.Clamp01(Mathf.Sqrt(back * back + side * side) / FullPowerDragDegrees);
+                    Curve = Mathf.Clamp(side / FullCurveDragDegrees, -1f, 1f);
                 }
 
                 if (!PressHeld)
                 {
                     _pressed = false;
                     if (Power > 0.05f) Throw();
+                    else Hint = "No throw: drag further before letting go";
                 }
             }
 
@@ -281,6 +291,7 @@ namespace DiscGolf.Throwing
 
         public override string Status =>
             $"aim by {AimSource}, {SelectedType}, disc {(Hub != null && Hub.Bag != null ? Hub.Bag.Selected.Name : "-")}" +
-            (_pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}" : ", press and pull back to throw");
+            (_pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}"
+                      : (Hint.Length > 0 ? ", " + Hint : ", press, drag back (and sideways to curve), let go"));
     }
 }
