@@ -72,10 +72,13 @@ namespace DiscGolf.Throwing
         {
             // Keep a source that is mid-throw even if another becomes available.
             if (ActiveSource != null && ActiveSource.IsBusy) return ActiveSource;
+            // Judges play in the PICO Emulator with a mouse: a real swing is impossible there, so
+            // Auto means Caddie mode. Hands or Controller can still be picked by hand (M / left Y).
+            var mode = Mode == ThrowInputMode.Auto && XRRig.IsEmulator ? ThrowInputMode.Caddie : Mode;
             foreach (var s in Sources)
             {
                 if (s == null) continue;
-                if (Mode != ThrowInputMode.Auto && s.Mode != Mode) continue;
+                if (mode != ThrowInputMode.Auto && s.Mode != mode) continue;
                 if (s.IsAvailable) return s;
             }
             return null;

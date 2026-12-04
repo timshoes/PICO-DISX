@@ -51,6 +51,15 @@ namespace DiscGolf.Core
             }
         }
 
+        /// <summary>
+        /// True in the PICO Emulator (an x86_64 Android image, e.g. "Pico swan_oversea_x86_64").
+        /// Headsets are ARM, so this never fires on hardware.
+        /// </summary>
+        public static bool IsEmulator =>
+            Application.platform == RuntimePlatform.Android &&
+            (SystemInfo.deviceModel.Contains("x86") || SystemInfo.processorType.Contains("x86") ||
+             SystemInfo.processorType.Contains("Intel") || SystemInfo.processorType.Contains("AMD"));
+
         public Pose ToWorld(Pose trackingPose)
         {
             var t = TrackingSpace;

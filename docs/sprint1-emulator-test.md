@@ -39,13 +39,13 @@ pico-cli files pull /sdcard/Android/data/com.ruscellaimmersive.picodisx/files/di
 
 | # | Result (date, emulator version) | Notes |
 |---|---|---|
-| 1 | | |
-| 2 | | |
-| 3 | | |
-| 4 | | |
-| 5 | | |
-| 6 | | |
-| 7 | | |
+| 1 | PASS, 2026-12-04, PICO Emulator 6.3 (AVD Pico_Emulator_6_3) | `XR running`, loader OpenXRLoader, runtime "Pico XRRuntime() 6608.16384.0", extensions hand_interaction and FB_passthrough present. Head starts at (0, 1.65, 0). Device model reads `Pico swan_oversea_x86_64`, which the app uses to detect the emulator. |
+| 2 | NOT YET TESTED | Without Labs webcam tracking, 0/26 joints per hand. Needs Tim's webcam: turn on Settings > Labs > Hand Tracking and re-run. In plain eye-hand mode the emulator sends `HandInteractionOpenXR` devices (pinch, aim pose), not joints. |
+| 3 | PASS | Controller mode sends `PICO4UltraTouchControllerOpenXR` (left and right). Eye-hand mode sends `HandInteractionOpenXR` with pinchTouched / pinchReady. Note: hand-interaction devices also match `<XRController>` bindings, so the controller source now ignores them. `pico-cli input --source controller` was refused ("controller operation mode does not match request"); eye-hand injection works. |
+| 4 | PASS: emulator shows its virtual living room | `IsPassthroughSupported=True`; with video see-through on, the course draws over the emulator's room (see `sprint1/emulator-passthrough-auto.png`). The styled sky backdrop works when cycled (B / left X). |
+| 5 | PARTIAL | Permission granted and `Android audio input` opens, but peak stayed 0.000 (no host mic audio reached it during the run). Re-test with Tim speaking into the PC mic. |
+| 6 | PASS | google.com/generate_204 HTTP 204 in 82 ms, api.anthropic.com HTTP 404 in 182 ms (reachable). |
+| 7 | PASS | Caddie mode is the emulator default. Pinch-and-drag with the eye-hand ray threw twice; last: "Caddie Backhand with Midrange: 29.8 m in 1.4 s, 5.2 m from target" (see `sprint1/emulator-caddie-throw.png`). Watch out: a long eye-hand drag can open the PICO home menu; short drags are fine. |
 
 ## Controls in the Throw Lab
 

@@ -61,6 +61,11 @@ namespace DiscGolf.Throwing
             _press = new InputAction("CaddiePress", InputActionType.Button);
             _press.AddBinding("<XRController>{RightHand}/triggerPressed");
             _press.AddBinding("<XRController>{LeftHand}/triggerPressed");
+            // OpenXR hand interaction (PICO Emulator eye-hand mode, and hands on headsets)
+            _press.AddBinding("<HandInteraction>{RightHand}/pinchTouched");
+            _press.AddBinding("<HandInteraction>{LeftHand}/pinchTouched");
+            _press.AddBinding("<HandInteraction>{RightHand}/pointerActivated");
+            _press.AddBinding("<HandInteraction>{LeftHand}/pointerActivated");
             _press.AddBinding("<Mouse>/leftButton");
             _press.AddBinding("<Keyboard>/space");
             _press.AddBinding("<Touchscreen>/primaryTouch/press");
@@ -156,7 +161,7 @@ namespace DiscGolf.Throwing
 
         bool TryGetAimRay(out Ray ray)
         {
-            if (Controller != null && Controller.TryGetAimRay(out ray)) { AimSource = "controller ray"; return true; }
+            if (Controller != null && Controller.TryGetAimRay(out ray)) { AimSource = "ray from " + Controller.AimDeviceName; return true; }
 
             if (Hands != null && Hands.IsAvailable)
             {

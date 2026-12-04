@@ -51,18 +51,29 @@ namespace DiscGolf.Throwing
             base.Update();
         }
 
-        public bool ControllerTracked =>
+        /// <summary>Any XRController-shaped device is tracked, including OpenXR hand-interaction
+        /// devices (which is what the PICO Emulator's eye-hand mode sends).</summary>
+        public bool AnyTracked =>
             _tracked != null && _position != null && _position.activeControl != null &&
             (_tracked.activeControl == null || _tracked.IsPressed());
+
+        /// <summary>A real controller is tracked (not a hand posing as an XRController).</summary>
+        public bool ControllerTracked => AnyTracked && !IsHandDevice(_position.activeControl.device);
+
+        static bool IsHandDevice(InputDevice device) =>
+            device != null && device.layout.IndexOf("Hand", System.StringComparison.OrdinalIgnoreCase) >= 0;
 
         public override bool IsAvailable => ControllerTracked;
 
         public float Trigger => _trigger != null ? _trigger.ReadValue<float>() : 0f;
 
+        /// <summary>Name of the device giving the aim ray, for the panel.</summary>
+        public string AimDeviceName => AnyTracked ? _position.activeControl.device.name : "-";
+
         public bool TryGetAimRay(out Ray ray)
         {
             ray = default;
-            if (!ControllerTracked || Rig == null) return false;
+            if (!AnyTracked || Rig == null) return false;
             var pos = _aimPosition.activeControl != null ? _aimPosition.ReadValue<Vector3>() : _position.ReadValue<Vector3>();
             var rot = _aimRotation.activeControl != null ? _aimRotation.ReadValue<Quaternion>() : _rotation.ReadValue<Quaternion>();
             var world = Rig.ToWorld(new Pose(pos, rot));

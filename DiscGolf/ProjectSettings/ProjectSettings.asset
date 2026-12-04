@@ -150,9 +150,6 @@ PlayerSettings:
   bundleVersion: 0.1.0
   preloadedAssets:
   - {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  - {fileID: 11400000, guid: ba7aab2324b259a4eaeb4f0247f97d97, type: 2}
-  - {fileID: -7055032794883702324, guid: 910afaa0479ff054c85ca0ed1b0616ae, type: 2}
-  - {fileID: -7423079020487204775, guid: 2a95107b548b1544ea859d6af2b63839, type: 2}
   metroInputSource: 0
   wsaTransparentSwapchain: 0
   m_HolographicPauseOnTrackingLoss: 1

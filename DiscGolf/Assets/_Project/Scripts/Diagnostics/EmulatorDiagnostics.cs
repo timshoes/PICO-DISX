@@ -29,7 +29,7 @@ namespace DiscGolf.Diagnostics
         public Transform Panel;
         public PassthroughBackdrop Backdrop;
         public HandThrowSource Hands;
-        public float PanelDistance = 1.5f;
+        public float PanelDistance = 2.0f;
         public float FollowSpeed = 2.5f;
 
         [Header("Network test")]
@@ -224,7 +224,8 @@ namespace DiscGolf.Diagnostics
 
             // XR
             bool xr = XRRig.XRActive;
-            sb.AppendLine($"<b>XR</b> {(xr ? "running" : "NOT running")} | loader {XRRig.ActiveLoaderName}");
+            var head = XRRig.Instance != null ? XRRig.Instance.HeadPosition : Vector3.zero;
+            sb.AppendLine($"<b>XR</b> {(xr ? "running" : "NOT running")} | loader {XRRig.ActiveLoaderName} | head at ({head.x:0.00}, {head.y:0.00}, {head.z:0.00})");
             if (xr)
             {
                 sb.AppendLine($"  OpenXR runtime {OpenXRRuntime.name} {OpenXRRuntime.version}, API {OpenXRRuntime.apiVersion}");
@@ -261,12 +262,15 @@ namespace DiscGolf.Diagnostics
             // Input devices
             sb.AppendLine();
             sb.AppendLine($"<b>Input devices</b> ({InputSystem.devices.Count})");
+            int hidden = 0;
             foreach (var d in InputSystem.devices)
             {
+                if (IsNoiseDevice(d) && !_lastPressed.ContainsKey(d.name)) { hidden++; continue; }
                 string usages = d.usages.Count > 0 ? " {" + string.Join(",", d.usages) + "}" : "";
                 _lastPressed.TryGetValue(d.name, out var last);
                 sb.AppendLine($"  {d.name} [{d.layout}]{usages}{(last != null ? "  last button: " + last : "")}");
             }
+            if (hidden > 0) sb.AppendLine($"  (+{hidden} Android keyboards, touchscreens, pens and sensors)");
             UnityEngine.XR.InputDevices.GetDevices(_xrDevices);
             if (_xrDevices.Count > 0)
             {
@@ -302,6 +306,9 @@ namespace DiscGolf.Diagnostics
             return sb.ToString();
         }
 
+        static bool IsNoiseDevice(InputDevice d) =>
+            d is Keyboard || d is Pen || d is Touchscreen || d is Sensor;
+
         static string Ext(string name) => OpenXRRuntime.IsExtensionEnabled(name) ? "yes" : "no";
 
         void WriteJson()
@@ -316,6 +323,7 @@ namespace DiscGolf.Diagnostics
                 J(j, "device", SystemInfo.deviceModel); j.Append(',');
                 J(j, "xrRunning", XRRig.XRActive ? "true" : "false"); j.Append(',');
                 J(j, "loader", XRRig.ActiveLoaderName); j.Append(',');
+                J(j, "head", XRRig.Instance != null ? XRRig.Instance.HeadPosition.ToString("0.00") : ""); j.Append(',');
                 J(j, "openxrRuntime", XRRig.XRActive ? OpenXRRuntime.name + " " + OpenXRRuntime.version : ""); j.Append(',');
                 J(j, "extHandTracking", XRRig.XRActive ? Ext("XR_EXT_hand_tracking") : "n/a"); j.Append(',');
                 J(j, "handSubsystem", hs == null ? "none" : hs.running ? "running" : "stopped"); j.Append(',');
@@ -327,6 +335,7 @@ namespace DiscGolf.Diagnostics
                 var devices = new List<string>();
                 foreach (var d in InputSystem.devices)
                 {
+                    if (IsNoiseDevice(d) && !_lastPressed.ContainsKey(d.name)) continue;
                     _lastPressed.TryGetValue(d.name, out var last);
                     devices.Add($"{d.name} [{d.layout}] {string.Join(",", d.usages)} last={last}");
                 }
