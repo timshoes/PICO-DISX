@@ -1,0 +1,515 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using DiscGolf.Core;
+using DiscGolf.Diagnostics;
+using DiscGolf.Flight;
+using DiscGolf.Platform;
+using DiscGolf.Throwing;
+using Unity.XR.CoreUtils;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using UnityEngine.XR.Hands.OpenXR;
+using UnityEngine.XR.OpenXR;
+using UnityEngine.XR.OpenXR.Features;
+using UnityEngine.XR.OpenXR.Features.Interactions;
+using UnityEngine.XR.OpenXR.Features.MetaQuestSupport;
+
+namespace DiscGolf.EditorTools
+{
+    /// <summary>
+    /// Repeatable project setup, scene generation and builds, so the whole Sprint 1 setup is code
+    /// (reviewable in a PR) rather than clicks. Every step has a menu item under DiscGolf and a
+    /// static method for batch mode:
+    ///   Unity.exe -batchmode -quit -projectPath DiscGolf -executeMethod DiscGolf.EditorTools.DiscGolfSetup.SetupAll
+    ///   Unity.exe -batchmode -quit -projectPath DiscGolf -executeMethod DiscGolf.EditorTools.DiscGolfSetup.BuildPico
+    /// </summary>
+    public static class DiscGolfSetup
+    {
+        const string Root = "Assets/_Project";
+        const string MaterialsDir = Root + "/Materials";
+        const string ScenePath = Root + "/Scenes/Sprint1_ThrowLab.unity";
+        const string BuildDir = "../Builds";
+        public const string PackageId = "com.ruscellaimmersive.picodisx";
+        const string OpenXRSettingsPath = "Assets/XR/Settings/OpenXR Package Settings.asset";
+
+        // ------------------------------------------------------------------ menu + batch entry points
+
+        [MenuItem("DiscGolf/Setup All (project settings + Throw Lab scene)")]
+        public static void SetupAll()
+        {
+            ConfigureProject();
+            BuildThrowLabScene();
+            Debug.Log("[DISX] SetupAll done");
+        }
+
+        [MenuItem("DiscGolf/Configure Project Settings")]
+        public static void ConfigureProject()
+        {
+            PlayerSettings.companyName = "Ruscella Immersive";
+            PlayerSettings.productName = "PICO-DISX";
+            PlayerSettings.bundleVersion = "0.1.0";
+            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, PackageId);
+            PlayerSettings.Android.forceInternetPermission = true;   // Claude proxy + network test
+            PlayerSettings.Android.bundleVersionCode = Mathf.Max(PlayerSettings.Android.bundleVersionCode, 1);
+
+            // PICO OpenXR project settings: declare hand tracking alongside controllers.
+            var pico = AssetDatabase.LoadAssetAtPath<ScriptableObject>("Assets/Resources/PICOProjectSetting.asset");
+            if (pico != null)
+            {
+                var so = new SerializedObject(pico);
+                SetBool(so, "isHandTracking", true);
+                SetEnum(so, "handTrackingSupportType", 0); // ControllersAndHands
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(pico);
+            }
+
+            ApplyXRFeatures(XRTarget.Pico);
+            EnsureSceneInBuild();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[DISX] Project configured");
+        }
+
+        [MenuItem("DiscGolf/Build/PICO APK")]
+        public static void BuildPico() => Build(XRTarget.Pico, "PICO-DISX-pico.apk");
+
+        [MenuItem("DiscGolf/Build/Quest APK")]
+        public static void BuildQuest()
+        {
+            try { Build(XRTarget.Quest, "PICO-DISX-quest.apk"); }
+            finally { ApplyXRFeatures(XRTarget.Pico); AssetDatabase.SaveAssets(); } // PICO stays the default
+        }
+
+        // ------------------------------------------------------------------ XR features per target
+
+        public enum XRTarget { Pico, Quest }
+
+        /// <summary>
+        /// One project, two OpenXR feature sets. PICO features and Meta's features cannot both be on
+        /// in the Android OpenXR settings, so the build script swaps them. Gameplay only uses
+        /// standard OpenXR, XR Hands and Input System bindings, so the code is the same for both.
+        /// </summary>
+        public static void ApplyXRFeatures(XRTarget target)
+        {
+            var settings = OpenXRSettings.GetSettingsForBuildTargetGroup(BuildTargetGroup.Android);
+            if (settings == null) { Debug.LogError("[DISX] No OpenXR settings for Android"); return; }
+
+            bool pico = target == XRTarget.Pico;
+            // PICO's features live in the same settings asset but are not always returned by
+            // settings.GetFeatures(), so walk the asset's Android sub-assets directly.
+            var androidFeatures = AssetDatabase.LoadAllAssetsAtPath(OpenXRSettingsPath)
+                .OfType<OpenXRFeature>().Where(f => f.name.EndsWith(" Android")).ToList();
+            foreach (var f in androidFeatures)
+            {
+                var ns = f.GetType().Namespace ?? "";
+                if (ns.StartsWith("ByteDance")) Enable(f, pico);
+            }
+            // Never on: PICO features we don't use and that add permissions or cost.
+            foreach (var f in androidFeatures)
+            {
+                string n = f.GetType().Name;
+                if (n == "BodyTrackingFeature" || n == "FacialSimulationFeature" || n == "LayerSecureContentFeature" ||
+                    n == "PICOSpatialMesh" || n == "PICOSceneCapture" || n == "PICOSpatialAnchor")
+                    Enable(f, false);
+            }
+
+            Enable(settings.GetFeature<HandTracking>(), true);
+            Enable(settings.GetFeature<HandInteractionProfile>(), true);
+            Enable(settings.GetFeature<MetaHandTrackingAim>(), !pico);
+            Enable(settings.GetFeature<MetaQuestFeature>(), !pico);
+            Enable(settings.GetFeature<OculusTouchControllerProfile>(), !pico);
+            Enable(settings.GetFeature<MetaQuestTouchPlusControllerProfile>(), !pico);
+            EditorUtility.SetDirty(settings);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[DISX] OpenXR Android features for {target}: " +
+                      string.Join(", ", androidFeatures.Select(f => $"{f.GetType().FullName}={(f.enabled ? "ON" : "off")}")));
+        }
+
+        static void Enable(OpenXRFeature f, bool on)
+        {
+            if (f == null || f.enabled == on) return;
+            f.enabled = on;
+            EditorUtility.SetDirty(f);
+        }
+
+        // ------------------------------------------------------------------ builds
+
+        static void Build(XRTarget target, string fileName)
+        {
+            if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
+                EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
+            ApplyXRFeatures(target);
+            EnsureSceneInBuild();
+            AssetDatabase.SaveAssets();
+
+            Directory.CreateDirectory(BuildDir);
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = Path.Combine(BuildDir, fileName),
+                target = BuildTarget.Android,
+                targetGroup = BuildTargetGroup.Android,
+                options = BuildOptions.Development,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(options);
+            var s = report.summary;
+            Debug.Log($"[DISX] Build {target}: {s.result}, {s.totalSize / (1024 * 1024)} MB, {s.totalErrors} errors, {s.totalTime} -> {s.outputPath}");
+            if (Application.isBatchMode && s.result != BuildResult.Succeeded) EditorApplication.Exit(1);
+        }
+
+        static void EnsureSceneInBuild()
+        {
+            if (!File.Exists(ScenePath)) return;
+            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
+            scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
+            EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        // ------------------------------------------------------------------ the Throw Lab scene
+
+        [MenuItem("DiscGolf/Rebuild Throw Lab Scene")]
+        public static void BuildThrowLabScene()
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ScenePath));
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var mats = CreateMaterials();
+
+            // Light and environment
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.15f;
+            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.shadows = LightShadows.Soft;
+            sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+            RenderSettings.sun = sun;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.85f);
+            RenderSettings.ambientEquatorColor = new Color(0.55f, 0.6f, 0.55f);
+            RenderSettings.ambientGroundColor = new Color(0.28f, 0.32f, 0.22f);
+            RenderSettings.skybox = mats["Sky"];
+
+            // XR rig
+            var originGo = new GameObject("XR Origin");
+            var offset = new GameObject("Camera Offset");
+            offset.transform.SetParent(originGo.transform, false);
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            camGo.transform.SetParent(offset.transform, false);
+            var cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 600f;
+            cam.clearFlags = CameraClearFlags.Skybox;
+            camGo.AddComponent<AudioListener>();
+            var hmd = camGo.AddComponent<TrackedPoseDriver>();
+            hmd.positionInput = Prop("<XRHMD>/centerEyePosition", "Vector3");
+            hmd.rotationInput = Prop("<XRHMD>/centerEyeRotation", "Quaternion");
+            hmd.trackingStateInput = Prop("<XRHMD>/trackingState", "Integer");
+            camGo.AddComponent<DesktopRig>();
+            var origin = originGo.AddComponent<XROrigin>();
+            origin.Origin = originGo;
+            origin.CameraFloorOffsetObject = offset;
+            origin.Camera = cam;
+            origin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
+            origin.CameraYOffset = 1.6f;
+            var rig = originGo.AddComponent<XRRig>();
+            rig.Origin = origin;
+            rig.Head = cam;
+            AddControllerMarker(offset.transform, "Left Controller", "{LeftHand}", mats["Marker"]);
+            AddControllerMarker(offset.transform, "Right Controller", "{RightHand}", mats["Marker"]);
+
+            // Course island, tee and basket (always visible, also over passthrough)
+            var course = new GameObject("Course").transform;
+            var island = Prim(PrimitiveType.Cylinder, "Island", course, new Vector3(0f, -0.05f, 14f), new Vector3(60f, 0.05f, 60f), mats["Grass"]);
+            Object.DestroyImmediate(island.GetComponent<Collider>());
+            var islandCol = island.AddComponent<MeshCollider>();
+            islandCol.sharedMesh = island.GetComponent<MeshFilter>().sharedMesh;
+            Prim(PrimitiveType.Cube, "Tee Pad", course, new Vector3(0f, 0.005f, 0.6f), new Vector3(1.5f, 0.02f, 3f), mats["Concrete"]);
+            var basket = BuildBasket(course, new Vector3(0f, 0f, 25f), mats);
+            BuildTree(course, new Vector3(-6f, 0f, 14f), 1.0f, mats, true);
+            BuildTree(course, new Vector3(7f, 0f, 30f), 1.2f, mats, true);
+            BuildTree(course, new Vector3(-9f, 0f, 36f), 0.9f, mats, true);
+            for (int m = 10; m <= 40; m += 10)
+                Prim(PrimitiveType.Cube, $"Marker {m} m", course, new Vector3(-1.6f, 0.01f, m), new Vector3(0.6f, 0.02f, 0.12f), mats["Concrete"], false);
+
+            // Invisible floor that catches discs leaving the island in either mode
+            var catcher = new GameObject("Floor Catcher");
+            catcher.transform.position = new Vector3(0f, -0.07f, 0f);
+            catcher.AddComponent<BoxCollider>().size = new Vector3(600f, 0.1f, 600f);
+
+            // Styled backdrop (hidden when passthrough is on)
+            var backdrop = new GameObject("Backdrop").transform;
+            Prim(PrimitiveType.Cylinder, "Far Ground", backdrop, new Vector3(0f, -0.12f, 0f), new Vector3(520f, 0.05f, 520f), mats["GrassFar"], false);
+            var rnd = new System.Random(7);
+            for (int i = 0; i < 16; i++)
+            {
+                float a = i / 16f * Mathf.PI * 2f + (float)rnd.NextDouble() * 0.3f;
+                float r = 160f + (float)rnd.NextDouble() * 70f;
+                float w = 60f + (float)rnd.NextDouble() * 50f;
+                float h = 14f + (float)rnd.NextDouble() * 22f;
+                Prim(PrimitiveType.Sphere, "Hill " + i, backdrop, new Vector3(Mathf.Sin(a) * r, -6f, Mathf.Cos(a) * r),
+                    new Vector3(w, h, w * 0.8f), i % 2 == 0 ? mats["Hill"] : mats["HillFar"], false);
+            }
+            for (int i = 0; i < 46; i++)
+            {
+                float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
+                float r = 48f + (float)rnd.NextDouble() * 70f;
+                BuildTree(backdrop, new Vector3(Mathf.Sin(a) * r, 0f, Mathf.Cos(a) * r), 0.9f + (float)rnd.NextDouble() * 0.9f, mats, false);
+            }
+
+            // Disc template (inactive; the bag clones it)
+            var template = BuildDiscTemplate(mats);
+
+            // Throwing
+            var throwing = new GameObject("Throwing");
+            var bag = new GameObject("Disc Bag").AddComponent<DiscBag>();
+            bag.DiscTemplate = template;
+            var hands = throwing.AddComponent<HandThrowSource>();
+            hands.HoldEulerOffset = new Vector3(0f, 0f, 0f);
+            var controller = throwing.AddComponent<ControllerThrowSource>();
+            controller.HoldPositionOffset = new Vector3(0f, 0.02f, 0.05f);
+            controller.HoldEulerOffset = new Vector3(0f, 0f, 0f);
+            var caddie = throwing.AddComponent<CaddieThrowSource>();
+            caddie.Controller = controller;
+            caddie.Hands = hands;
+            var aimLine = new GameObject("Caddie Aim Line").AddComponent<LineRenderer>();
+            aimLine.widthMultiplier = 0.04f;
+            aimLine.sharedMaterial = mats["Aim"];
+            aimLine.shadowCastingMode = ShadowCastingMode.Off;
+            aimLine.enabled = false;
+            caddie.AimLine = aimLine;
+            var reticle = Prim(PrimitiveType.Cylinder, "Caddie Reticle", throwing.transform, Vector3.zero, new Vector3(0.6f, 0.01f, 0.6f), mats["Reticle"], false);
+            reticle.SetActive(false);
+            caddie.Reticle = reticle.transform;
+            caddie.ReticleRenderer = reticle.GetComponent<Renderer>();
+            var hub = throwing.AddComponent<ThrowInput>();
+            hub.Sources = new ThrowSourceBase[] { hands, controller, caddie };
+            hub.Bag = bag;
+            hub.AimTarget = basket;
+
+            // Passthrough / backdrop + diagnostics panel
+            var diagGo = new GameObject("Diagnostics");
+            var pb = diagGo.AddComponent<PassthroughBackdrop>();
+            pb.TargetCamera = cam;
+            pb.BackdropRoot = backdrop.gameObject;
+            pb.SkyboxMaterial = mats["Sky"];
+            var diag = diagGo.AddComponent<EmulatorDiagnostics>();
+            diag.Backdrop = pb;
+            diag.Hands = hands;
+            BuildPanel(diag, new Vector3(-0.8f, 1.45f, 1.3f));
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EnsureSceneInBuild();
+            AssetDatabase.SaveAssets();
+            Debug.Log("[DISX] Throw Lab scene saved to " + ScenePath);
+        }
+
+        static InputActionProperty Prop(string binding, string controlType) =>
+            new InputActionProperty(new InputAction(binding: binding, expectedControlType: controlType));
+
+        static void AddControllerMarker(Transform parent, string name, string hand, Material mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var tpd = go.AddComponent<TrackedPoseDriver>();
+            tpd.positionInput = Prop($"<XRController>{hand}/devicePosition", "Vector3");
+            tpd.rotationInput = Prop($"<XRController>{hand}/deviceRotation", "Quaternion");
+            tpd.trackingStateInput = Prop($"<XRController>{hand}/trackingState", "Integer");
+            var marker = Prim(PrimitiveType.Cube, "Marker", go.transform, Vector3.zero, new Vector3(0.03f, 0.03f, 0.08f), mat, false);
+            marker.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        static Transform BuildBasket(Transform parent, Vector3 pos, Dictionary<string, Material> mats)
+        {
+            var root = new GameObject("Basket").transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.7f, 0f), new Vector3(0.045f, 0.7f, 0.045f), mats["Metal"]);
+            Prim(PrimitiveType.Cylinder, "Tray", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.62f, 0.08f, 0.62f), mats["Metal"]);
+            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.0f, 0f), new Vector3(0.5f, 0.26f, 0.5f), mats["Chains"]);
+            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.3f, 0f), new Vector3(0.58f, 0.03f, 0.58f), mats["BasketBand"]);
+            Prim(PrimitiveType.Cylinder, "Base", root, new Vector3(0f, 0.02f, 0f), new Vector3(0.5f, 0.02f, 0.5f), mats["Metal"]);
+            return root;
+        }
+
+        static void BuildTree(Transform parent, Vector3 pos, float scale, Dictionary<string, Material> mats, bool colliders)
+        {
+            var root = new GameObject("Tree").transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.localScale = Vector3.one * scale;
+            Prim(PrimitiveType.Cylinder, "Trunk", root, new Vector3(0f, 1.2f, 0f), new Vector3(0.3f, 1.2f, 0.3f), mats["Trunk"], colliders);
+            Prim(PrimitiveType.Sphere, "Leaves", root, new Vector3(0f, 3.4f, 0f), new Vector3(2.4f, 3.2f, 2.4f), mats["Leaves"], false);
+            Prim(PrimitiveType.Sphere, "Leaves Top", root, new Vector3(0.2f, 4.7f, -0.1f), new Vector3(1.5f, 1.9f, 1.5f), mats["Leaves"], false);
+        }
+
+        static GameObject BuildDiscTemplate(Dictionary<string, Material> mats)
+        {
+            var root = new GameObject("Disc Template");
+            var rb = root.AddComponent<Rigidbody>();
+            rb.mass = 0.175f;
+            var flight = root.AddComponent<DiscFlight>();
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root.transform, false);
+            Prim(PrimitiveType.Cylinder, "Body", visual, Vector3.zero, new Vector3(0.21f, 0.011f, 0.21f), mats["Disc"], false);
+            var stripe = Prim(PrimitiveType.Cube, "Stripe", visual, new Vector3(0f, 0.0115f, 0.04f), new Vector3(0.03f, 0.002f, 0.09f), mats["DiscStripe"], false);
+            stripe.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var colGo = Prim(PrimitiveType.Cylinder, "Collider", root.transform, Vector3.zero, new Vector3(0.21f, 0.011f, 0.21f), null, false);
+            Object.DestroyImmediate(colGo.GetComponent<MeshRenderer>());
+            var mc = colGo.AddComponent<MeshCollider>();
+            mc.sharedMesh = colGo.GetComponent<MeshFilter>().sharedMesh;
+            mc.convex = true;
+            Object.DestroyImmediate(colGo.GetComponent<MeshFilter>());
+            var pmPath = MaterialsDir + "/Disc.physicMaterial";
+            var pm = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(pmPath);
+            if (pm == null)
+            {
+                pm = new PhysicsMaterial("Disc");
+                AssetDatabase.CreateAsset(pm, pmPath);
+            }
+            pm.dynamicFriction = 0.5f;
+            pm.staticFriction = 0.6f;
+            pm.bounciness = 0.15f;
+            EditorUtility.SetDirty(pm);
+            mc.sharedMaterial = pm;
+            flight.Visual = visual;
+            flight.Spec = DiscSpec.StarterBag()[1];
+            root.SetActive(false);
+            return root;
+        }
+
+        static void BuildPanel(EmulatorDiagnostics diag, Vector3 pos)
+        {
+            var canvasGo = new GameObject("Diagnostics Panel", typeof(RectTransform));
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            var rt = (RectTransform)canvasGo.transform;
+            rt.sizeDelta = new Vector2(1150f, 1150f);
+            rt.localScale = Vector3.one * 0.001f;
+            rt.position = pos;
+            canvasGo.AddComponent<CanvasScaler>().dynamicPixelsPerUnit = 3f;
+
+            var bg = new GameObject("Background", typeof(RectTransform)).AddComponent<Image>();
+            bg.transform.SetParent(canvasGo.transform, false);
+            bg.color = new Color(0.05f, 0.08f, 0.1f, 0.82f);
+            Stretch((RectTransform)bg.transform, 0f);
+
+            var text = new GameObject("Text", typeof(RectTransform)).AddComponent<Text>();
+            text.transform.SetParent(canvasGo.transform, false);
+            text.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            text.fontSize = 21;
+            text.color = Color.white;
+            text.supportRichText = true;
+            text.alignment = TextAnchor.UpperLeft;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.text = "PICO-DISX diagnostics starting...";
+            Stretch((RectTransform)text.transform, 24f);
+
+            diag.Panel = canvasGo.transform;
+            diag.PanelText = text;
+        }
+
+        static void Stretch(RectTransform rt, float pad)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(pad, pad);
+            rt.offsetMax = new Vector2(-pad, -pad);
+        }
+
+        static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, Material mat, bool keepCollider = true)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = scale;
+            if (mat != null) go.GetComponent<Renderer>().sharedMaterial = mat;
+            if (!keepCollider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
+        }
+
+        // ------------------------------------------------------------------ materials
+
+        static Dictionary<string, Material> CreateMaterials()
+        {
+            Directory.CreateDirectory(MaterialsDir);
+            var lit = Shader.Find("Universal Render Pipeline/Lit");
+            var unlit = Shader.Find("Universal Render Pipeline/Unlit");
+            var m = new Dictionary<string, Material>
+            {
+                ["Grass"] = Mat("Grass", lit, new Color(0.36f, 0.62f, 0.28f), 0.15f),
+                ["GrassFar"] = Mat("GrassFar", lit, new Color(0.32f, 0.55f, 0.27f), 0.1f),
+                ["Hill"] = Mat("Hill", lit, new Color(0.30f, 0.50f, 0.30f), 0.05f),
+                ["HillFar"] = Mat("HillFar", lit, new Color(0.38f, 0.52f, 0.42f), 0.05f),
+                ["Concrete"] = Mat("Concrete", lit, new Color(0.72f, 0.71f, 0.68f), 0.2f),
+                ["Trunk"] = Mat("Trunk", lit, new Color(0.40f, 0.28f, 0.18f), 0.1f),
+                ["Leaves"] = Mat("Leaves", lit, new Color(0.20f, 0.45f, 0.22f), 0.1f),
+                ["Metal"] = Mat("Metal", lit, new Color(0.65f, 0.67f, 0.70f), 0.6f, 0.8f),
+                ["Chains"] = Mat("Chains", lit, new Color(0.80f, 0.80f, 0.78f), 0.7f, 0.9f),
+                ["BasketBand"] = Mat("BasketBand", lit, new Color(0.95f, 0.55f, 0.15f), 0.4f),
+                ["Disc"] = Mat("Disc", lit, Color.white, 0.55f),
+                ["DiscStripe"] = Mat("DiscStripe", lit, new Color(0.1f, 0.1f, 0.12f), 0.3f),
+                ["Marker"] = Mat("ControllerMarker", lit, new Color(0.9f, 0.9f, 0.95f), 0.4f),
+                ["Aim"] = Mat("CaddieAim", unlit, new Color(1f, 0.95f, 0.6f), 0f),
+                ["Reticle"] = Mat("CaddieReticle", unlit, new Color(1f, 1f, 1f), 0f),
+            };
+
+            var skyPath = MaterialsDir + "/Sky.mat";
+            var sky = AssetDatabase.LoadAssetAtPath<Material>(skyPath);
+            if (sky == null)
+            {
+                sky = new Material(Shader.Find("Skybox/Procedural"));
+                AssetDatabase.CreateAsset(sky, skyPath);
+            }
+            sky.SetFloat("_SunSize", 0.035f);
+            sky.SetFloat("_AtmosphereThickness", 0.85f);
+            sky.SetColor("_SkyTint", new Color(0.45f, 0.62f, 0.85f));
+            sky.SetColor("_GroundColor", new Color(0.42f, 0.5f, 0.38f));
+            sky.SetFloat("_Exposure", 1.25f);
+            EditorUtility.SetDirty(sky);
+            m["Sky"] = sky;
+            return m;
+        }
+
+        static Material Mat(string name, Shader shader, Color color, float smoothness, float metallic = 0f)
+        {
+            var path = $"{MaterialsDir}/{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(shader);
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = shader;
+            mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+            mat.enableInstancing = true;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        static void SetBool(SerializedObject so, string field, bool value)
+        {
+            var p = so.FindProperty(field);
+            if (p != null) p.boolValue = value;
+            else Debug.LogWarning($"[DISX] {so.targetObject.name} has no field {field}");
+        }
+
+        static void SetEnum(SerializedObject so, string field, int value)
+        {
+            var p = so.FindProperty(field);
+            if (p != null) p.enumValueIndex = value;
+        }
+    }
+}

@@ -1,0 +1,286 @@
+using DiscGolf.Core;
+using DiscGolf.Flight;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace DiscGolf.Throwing
+{
+    /// <summary>
+    /// Caddie mode: aim and flick. Point at a landing spot (controller ray, hand ray, mouse in the
+    /// Editor, or head gaze), press and pull back to set power, slide sideways to add hyzer or
+    /// anhyzer, let go to throw. If the aim can't be dragged (head gaze only), holding the press
+    /// charges power instead. This is how judges will play in the PICO Emulator, so it is a full
+    /// input mode, not a debug fallback.
+    /// </summary>
+    public class CaddieThrowSource : ThrowSourceBase
+    {
+        public override ThrowInputMode Mode => ThrowInputMode.Caddie;
+        public override bool IsAvailable => true;   // always: it is the last resort in Auto
+        public override bool IsBusy => _pressed;
+
+        [Header("Other sources it borrows rays from")]
+        public ControllerThrowSource Controller;
+        public HandThrowSource Hands;
+
+        [Header("Feel")]
+        [Tooltip("Degrees of pull-down (or mouse drag) for full power.")]
+        public float FullPowerDragDegrees = 18f;
+        [Tooltip("Degrees of sideways drag for full hyzer or anhyzer.")]
+        public float FullCurveDragDegrees = 15f;
+        public float MaxHyzerDegrees = 35f;
+        public float MinSpeed = 6f;
+        public float MaxSpeed = 27f;
+        public float LoftDegrees = 9f;
+        [Tooltip("Seconds for hold-to-charge to go from 0 to full power.")]
+        public float ChargeSeconds = 1.1f;
+        [Tooltip("Target closer than this picks a putt automatically.")]
+        public float AutoPuttDistance = 10f;
+        public LayerMask AimMask = ~0;
+
+        [Header("Visuals")]
+        public LineRenderer AimLine;
+        public Transform Reticle;
+        public Renderer ReticleRenderer;
+
+        public ThrowType SelectedType = ThrowType.Backhand;
+        public float Power { get; private set; }
+        public float Curve { get; private set; }
+        public Vector3 AimPoint { get; private set; }
+        public string AimSource { get; private set; } = "-";
+
+        InputAction _press, _toggleType, _cycleDisc;
+        bool _pressed;
+        bool _dragged;
+        float _pressTime;
+        Vector2 _pressAngles;     // yaw, pitch of the aim ray at press
+        Vector3 _lockedAim;       // landing point locked at press
+        MaterialPropertyBlock _mpb;
+
+        void OnEnable()
+        {
+            _press = new InputAction("CaddiePress", InputActionType.Button);
+            _press.AddBinding("<XRController>{RightHand}/triggerPressed");
+            _press.AddBinding("<XRController>{LeftHand}/triggerPressed");
+            // OpenXR hand interaction (PICO Emulator eye-hand mode, and hands on headsets)
+            _press.AddBinding("<HandInteraction>{RightHand}/pinchTouched");
+            _press.AddBinding("<HandInteraction>{LeftHand}/pinchTouched");
+            _press.AddBinding("<HandInteraction>{RightHand}/pointerActivated");
+            _press.AddBinding("<HandInteraction>{LeftHand}/pointerActivated");
+            _press.AddBinding("<Mouse>/leftButton");
+            _press.AddBinding("<Keyboard>/space");
+            _press.AddBinding("<Touchscreen>/primaryTouch/press");
+            _press.AddBinding("<Gamepad>/buttonSouth");
+            _press.Enable();
+
+            _toggleType = new InputAction("CaddieType", InputActionType.Button);
+            _toggleType.AddBinding("<Keyboard>/f");
+            _toggleType.AddBinding("<XRController>{RightHand}/secondaryButton");
+            _toggleType.AddBinding("<Gamepad>/buttonNorth");
+            _toggleType.Enable();
+
+            _cycleDisc = new InputAction("CaddieDisc", InputActionType.Button);
+            _cycleDisc.AddBinding("<Keyboard>/tab");
+            _cycleDisc.AddBinding("<XRController>{RightHand}/primaryButton");
+            _cycleDisc.AddBinding("<Gamepad>/buttonWest");
+            _cycleDisc.Enable();
+            _mpb = new MaterialPropertyBlock();
+        }
+
+        void OnDisable()
+        {
+            _press?.Dispose();
+            _toggleType?.Dispose();
+            _cycleDisc?.Dispose();
+        }
+
+        protected override void OnActiveChanged(bool active)
+        {
+            _pressed = false;
+            ShowVisuals(active);
+        }
+
+        void ShowVisuals(bool on)
+        {
+            if (AimLine != null) AimLine.enabled = on;
+            if (Reticle != null) Reticle.gameObject.SetActive(on);
+        }
+
+        bool PressHeld => _press.IsPressed() || (Hands != null && Hands.IsPinching);
+
+        void Update()
+        {
+            if (!IsActiveSource || Rig == null) return;
+
+            if (_toggleType.WasPressedThisFrame())
+                SelectedType = SelectedType == ThrowType.Backhand ? ThrowType.Forehand : ThrowType.Backhand;
+            if (_cycleDisc.WasPressedThisFrame() && Hub.Bag != null) Hub.Bag.CycleSelection();
+
+            if (!TryGetAimRay(out var ray)) return;
+            Vector2 angles = Angles(ray.direction);
+
+            if (!_pressed)
+            {
+                AimPoint = FindLanding(ray);
+                Power = 0f;
+                Curve = 0f;
+                if (PressHeld)
+                {
+                    _pressed = true;
+                    _dragged = false;
+                    _pressTime = Time.time;
+                    _pressAngles = angles;
+                    _lockedAim = AimPoint;
+                }
+            }
+            else
+            {
+                float pull = _pressAngles.y - angles.y;              // looking/pointing down = pulling back
+                float side = Mathf.DeltaAngle(_pressAngles.x, angles.x);
+                if (Mathf.Abs(pull) > 2f || Mathf.Abs(side) > 2f) _dragged = true;
+
+                if (_dragged)
+                {
+                    Power = Mathf.Clamp01(pull / FullPowerDragDegrees);
+                    Curve = Mathf.Clamp(side / FullCurveDragDegrees, -1f, 1f);
+                }
+                else
+                {
+                    // Hold to charge: ping-pong so a late release isn't stuck at full power.
+                    Power = Mathf.PingPong((Time.time - _pressTime) / ChargeSeconds, 1f);
+                }
+
+                if (!PressHeld)
+                {
+                    _pressed = false;
+                    if (Power > 0.05f) Throw();
+                }
+            }
+
+            UpdateVisuals();
+        }
+
+        bool TryGetAimRay(out Ray ray)
+        {
+            if (Controller != null && Controller.TryGetAimRay(out ray)) { AimSource = "ray from " + Controller.AimDeviceName; return true; }
+
+            if (Hands != null && Hands.IsAvailable)
+            {
+                Vector3 shoulder = Rig.HeadPosition + Vector3.down * 0.2f + Rig.BodyRight * (RightHanded ? 0.18f : -0.18f);
+                Vector3 dir = Hands.PalmWorld.position - shoulder;
+                ray = new Ray(Hands.PalmWorld.position, dir.normalized);
+                AimSource = "hand ray";
+                return true;
+            }
+
+            var cam = Rig.Head;
+            if (!XRRig.XRActive && Mouse.current != null && cam != null)
+            {
+                ray = cam.ScreenPointToRay(Mouse.current.position.ReadValue());
+                AimSource = "mouse";
+                return true;
+            }
+
+            if (cam != null)
+            {
+                ray = new Ray(cam.transform.position, cam.transform.forward);
+                AimSource = "head gaze";
+                return true;
+            }
+            ray = default;
+            return false;
+        }
+
+        static Vector2 Angles(Vector3 dir)
+        {
+            float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+            float pitch = Mathf.Asin(Mathf.Clamp(dir.y, -1f, 1f)) * Mathf.Rad2Deg;
+            return new Vector2(yaw, pitch);
+        }
+
+        Vector3 FindLanding(Ray ray)
+        {
+            if (Physics.Raycast(ray, out var hit, 250f, AimMask, QueryTriggerInteraction.Ignore) &&
+                hit.collider.GetComponentInParent<DiscFlight>() == null)
+                return hit.point;
+            // Aiming at the sky or off the island: project onto the floor plane at a capped distance.
+            Vector3 flat = Vector3.ProjectOnPlane(ray.direction, Vector3.up);
+            if (flat.sqrMagnitude < 1e-4f) flat = Rig.BodyForward;
+            if (ray.direction.y < -0.01f)
+            {
+                float t = -ray.origin.y / ray.direction.y;
+                if (t > 0f && t < 250f) return ray.origin + ray.direction * t;
+            }
+            return new Vector3(ray.origin.x, 0f, ray.origin.z) + flat.normalized * 60f;
+        }
+
+        Vector3 ReleasePoint =>
+            Rig.HeadPosition + Rig.BodyForward * 0.35f + Vector3.down * 0.35f +
+            Rig.BodyRight * (RightHanded ? 0.15f : -0.15f);
+
+        void Throw()
+        {
+            Vector3 from = ReleasePoint;
+            Vector3 flat = Vector3.ProjectOnPlane(_lockedAim - from, Vector3.up);
+            if (flat.sqrMagnitude < 1e-4f) flat = Rig.BodyForward;
+            float targetDistance = flat.magnitude;
+            var type = targetDistance < AutoPuttDistance ? ThrowType.Putt : SelectedType;
+
+            float speed = Mathf.Lerp(MinSpeed, MaxSpeed, Mathf.Pow(Power, 0.8f));
+            if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 11f, Power);
+            Vector3 dir = Quaternion.AngleAxis(-LoftDegrees, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
+            Vector3 v = dir * speed;
+            float spin = ThrowMath.SpinRps(speed, type, RightHanded);
+
+            var disc = Hub.Bag != null ? Hub.Bag.SpawnSelected(from, Quaternion.identity) : null;
+            if (disc == null) return;
+            Hub.Submit(new ThrowRelease
+            {
+                Position = from,
+                RawVelocity = v,
+                Velocity = v,
+                SpinRps = spin,
+                HyzerDegrees = Curve * MaxHyzerDegrees,
+                NoseDegrees = -1f,
+                Type = type,
+                Source = ThrowInputMode.Caddie,
+            }, disc);
+        }
+
+        void UpdateVisuals()
+        {
+            Vector3 target = _pressed ? _lockedAim : AimPoint;
+            if (Reticle != null)
+            {
+                Reticle.position = target + Vector3.up * 0.02f;
+                float s = 0.6f + Power * 1.2f;
+                Reticle.localScale = new Vector3(s, 0.01f, s);
+                if (ReticleRenderer != null)
+                {
+                    ReticleRenderer.GetPropertyBlock(_mpb);
+                    _mpb.SetColor("_BaseColor", Color.Lerp(new Color(1f, 1f, 1f, 0.8f), new Color(1f, 0.35f, 0.2f, 0.9f), Power));
+                    ReticleRenderer.SetPropertyBlock(_mpb);
+                }
+            }
+            if (AimLine != null)
+            {
+                Vector3 from = ReleasePoint;
+                const int n = 24;
+                AimLine.positionCount = n;
+                Vector3 side = Vector3.Cross(Vector3.up, (target - from).normalized);
+                float arc = Mathf.Clamp(Vector3.Distance(from, target) * 0.12f, 0.3f, 6f);
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (n - 1f);
+                    Vector3 p = Vector3.Lerp(from, target, t);
+                    p += Vector3.up * (4f * arc * t * (1f - t));
+                    p += side * (-Curve * arc * 0.8f * 4f * t * (1f - t) * ThrowMath.SpinSign(SelectedType, RightHanded));
+                    AimLine.SetPosition(i, p);
+                }
+            }
+        }
+
+        public override string Status =>
+            $"aim by {AimSource}, {SelectedType}, disc {(Hub != null && Hub.Bag != null ? Hub.Bag.Selected.Name : "-")}" +
+            (_pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}" : ", press and pull back to throw");
+    }
+}
