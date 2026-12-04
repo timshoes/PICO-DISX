@@ -1,0 +1,164 @@
+using System;
+using DiscGolf.Throwing;
+using UnityEngine;
+
+namespace DiscGolf.Flight
+{
+    /// <summary>
+    /// A light flight model driven by the four flight numbers. Lift and drag follow the usual
+    /// thin-disc coefficients; turn and fade are applied as a roll of the disc around its flight path
+    /// (high-speed turn early, low-speed fade late), which is what the flight numbers describe.
+    /// Sprint 1 keeps it simple; Sprint 2 tunes it against real flight charts.
+    /// </summary>
+    [RequireComponent(typeof(Rigidbody))]
+    public class DiscFlight : MonoBehaviour
+    {
+        public static Vector3 Gravity = new Vector3(0f, -9.81f, 0f);
+        public static Vector3 Wind = Vector3.zero;
+
+        const float AirDensity = 1.23f;
+        const float Area = 0.0346f;      // 21 cm disc
+        const float CL0 = 0.10f, CLa = 1.4f;
+        const float CD0 = 0.08f, CDa = 2.72f, Alpha0 = -4f * Mathf.Deg2Rad;
+
+        public DiscSpec Spec;
+        [Tooltip("Child that spins for show; the physics body itself never spins.")]
+        public Transform Visual;
+
+        public enum State { Held, Flying, Rolling, Resting }
+        public State Current { get; private set; } = State.Held;
+        public ThrowRelease Release { get; private set; }
+        public Vector3 LaunchPoint { get; private set; }
+        public float FlightTime { get; private set; }
+        public float HorizontalDistance =>
+            Vector3.ProjectOnPlane(transform.position - LaunchPoint, Vector3.up).magnitude;
+
+        /// <summary>Raised once when the disc comes to rest.</summary>
+        public event Action<DiscFlight> Landed;
+
+        Rigidbody _rb;
+        float _spinRps;
+        float _restTimer;
+
+        void Awake()
+        {
+            _rb = GetComponent<Rigidbody>();
+            _rb.mass = 0.175f;
+            _rb.useGravity = false;
+            _rb.interpolation = RigidbodyInterpolation.Interpolate;
+            _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            SetHeld();
+        }
+
+        public void SetHeld()
+        {
+            Current = State.Held;
+            if (_rb == null) _rb = GetComponent<Rigidbody>();
+            _rb.isKinematic = true;
+            _spinRps = 0f;
+        }
+
+        public void Launch(ThrowRelease release)
+        {
+            Release = release;
+            LaunchPoint = release.Position;
+            FlightTime = 0f;
+            _restTimer = 0f;
+            float spinSign = Mathf.Sign(release.SpinRps == 0 ? 1 : release.SpinRps);
+            transform.SetPositionAndRotation(release.Position,
+                ThrowMath.OrientationFor(release.Velocity, release.HyzerDegrees, release.NoseDegrees, spinSign));
+            _rb.isKinematic = false;
+            _rb.freezeRotation = true;     // attitude is driven by the flight model while airborne
+            _rb.linearVelocity = release.Velocity;
+            _rb.angularVelocity = Vector3.zero;
+            _spinRps = release.SpinRps;
+            Current = State.Flying;
+        }
+
+        void FixedUpdate()
+        {
+            if (Current == State.Held) return;
+            float dt = Time.fixedDeltaTime;
+            _rb.AddForce(Gravity * _rb.mass, ForceMode.Force);
+
+            if (Current == State.Flying)
+            {
+                FlightTime += dt;
+                ApplyAerodynamics(dt);
+            }
+
+            _spinRps = Mathf.MoveTowards(_spinRps, 0f, (Current == State.Flying ? 0.3f : 6f) * dt);
+
+            if (Current != State.Flying)
+            {
+                if (_rb.linearVelocity.sqrMagnitude < 0.04f && _rb.angularVelocity.sqrMagnitude < 0.25f)
+                {
+                    _restTimer += dt;
+                    if (_restTimer > 0.5f && Current != State.Resting)
+                    {
+                        Current = State.Resting;
+                        Landed?.Invoke(this);
+                    }
+                }
+                else _restTimer = 0f;
+            }
+
+            // Safety: fell off the world
+            if (transform.position.y < -50f && Current != State.Resting)
+            {
+                Current = State.Resting;
+                _rb.isKinematic = true;
+                Landed?.Invoke(this);
+            }
+        }
+
+        void Update()
+        {
+            if (Visual != null && Mathf.Abs(_spinRps) > 0.01f)
+                Visual.Rotate(Vector3.up, _spinRps * 360f * Time.deltaTime, Space.Self); // + = clockwise from above
+        }
+
+        void ApplyAerodynamics(float dt)
+        {
+            Vector3 air = _rb.linearVelocity - Wind;
+            float speed = air.magnitude;
+            if (speed < 0.1f) return;
+            Vector3 vDir = air / speed;
+            Vector3 n = transform.up;
+
+            float alpha = -Mathf.Asin(Mathf.Clamp(Vector3.Dot(vDir, n), -1f, 1f));
+            float glideScale = 0.55f + Spec.Glide * 0.09f;
+            float cl = (CL0 + CLa * alpha) * glideScale;
+            float speedRatingDrag = Mathf.Lerp(1.15f, 0.75f, (Spec.Speed - 1f) / 13f);
+            float cd = (CD0 * speedRatingDrag) + CDa * (alpha - Alpha0) * (alpha - Alpha0);
+            float q = 0.5f * AirDensity * speed * speed * Area;
+
+            Vector3 liftDir = Vector3.ProjectOnPlane(n, vDir);
+            if (liftDir.sqrMagnitude > 1e-6f) liftDir.Normalize();
+            _rb.AddForce(liftDir * (q * cl) - vDir * (q * cd), ForceMode.Force);
+
+            // Turn and fade as a roll about the flight path.
+            float designSpeed = 8f + Spec.Speed * 1.6f;          // speed at which the disc flies "straight"
+            float s = speed / designSpeed;
+            float highSpeed = Mathf.Clamp01((s - 0.85f) / 0.4f);  // early, fast part of the flight
+            float lowSpeed = Mathf.Clamp01((0.75f - s) / 0.5f);   // late, slow part of the flight
+            float rollRate = Spec.Turn * 14f * highSpeed + Spec.Fade * 16f * lowSpeed; // deg/s, + = right side up
+            float spinSign = _spinRps >= 0f ? 1f : -1f;
+            if (Mathf.Abs(rollRate) > 0.01f)
+            {
+                Quaternion roll = Quaternion.AngleAxis(rollRate * spinSign * dt, vDir);
+                _rb.MoveRotation(roll * _rb.rotation);
+            }
+        }
+
+        void OnCollisionEnter(Collision collision)
+        {
+            if (Current != State.Flying) return;
+            Current = State.Rolling;
+            _rb.freezeRotation = false;
+            _rb.angularVelocity = transform.up * (_spinRps * Mathf.PI * 2f * -0.2f);
+            _rb.linearDamping = 0.6f;
+            _rb.angularDamping = 1.5f;
+        }
+    }
+}

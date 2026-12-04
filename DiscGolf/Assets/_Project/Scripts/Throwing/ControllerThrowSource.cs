@@ -1,0 +1,91 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace DiscGolf.Throwing
+{
+    /// <summary>
+    /// Controller throwing: hold grip near the bag to take a disc, swing, let go of grip to release.
+    /// Uses generic XRController bindings so PICO, Quest and the emulator's controller mode all work.
+    /// Also exposes the controller's aim ray and trigger for Caddie mode.
+    /// </summary>
+    public class ControllerThrowSource : TrackedThrowSource
+    {
+        public override ThrowInputMode Mode => ThrowInputMode.Controller;
+
+        InputAction _position, _rotation, _tracked, _grip, _aimPosition, _aimRotation, _trigger;
+        string _hand;
+
+        void OnEnable() => BuildActions();
+
+        void OnDisable() => DisposeActions();
+
+        void BuildActions()
+        {
+            DisposeActions();
+            _hand = RightHanded ? "{RightHand}" : "{LeftHand}";
+            _position = Make("<XRController>" + _hand + "/devicePosition");
+            _rotation = Make("<XRController>" + _hand + "/deviceRotation");
+            _tracked = Make("<XRController>" + _hand + "/isTracked", InputActionType.Button);
+            _grip = Make("<XRController>" + _hand + "/grip");
+            _aimPosition = Make("<XRController>" + _hand + "/pointerPosition");
+            _aimRotation = Make("<XRController>" + _hand + "/pointerRotation");
+            _trigger = Make("<XRController>" + _hand + "/trigger");
+        }
+
+        static InputAction Make(string binding, InputActionType type = InputActionType.Value)
+        {
+            var a = new InputAction(binding: binding, type: type);
+            a.Enable();
+            return a;
+        }
+
+        void DisposeActions()
+        {
+            foreach (var a in new[] { _position, _rotation, _tracked, _grip, _aimPosition, _aimRotation, _trigger })
+                a?.Dispose();
+        }
+
+        protected override void Update()
+        {
+            if (Hub != null && _hand != (Hub.RightHanded ? "{RightHand}" : "{LeftHand}")) BuildActions();
+            base.Update();
+        }
+
+        public bool ControllerTracked =>
+            _tracked != null && _position != null && _position.activeControl != null &&
+            (_tracked.activeControl == null || _tracked.IsPressed());
+
+        public override bool IsAvailable => ControllerTracked;
+
+        public float Trigger => _trigger != null ? _trigger.ReadValue<float>() : 0f;
+
+        public bool TryGetAimRay(out Ray ray)
+        {
+            ray = default;
+            if (!ControllerTracked || Rig == null) return false;
+            var pos = _aimPosition.activeControl != null ? _aimPosition.ReadValue<Vector3>() : _position.ReadValue<Vector3>();
+            var rot = _aimRotation.activeControl != null ? _aimRotation.ReadValue<Quaternion>() : _rotation.ReadValue<Quaternion>();
+            var world = Rig.ToWorld(new Pose(pos, rot));
+            ray = new Ray(world.position, world.rotation * Vector3.forward);
+            return true;
+        }
+
+        protected override bool TryGetPalm(out Pose palm, out Vector3 palmNormal)
+        {
+            palm = default;
+            palmNormal = Vector3.down;
+            if (!ControllerTracked || Rig == null) return false;
+            palm = Rig.ToWorld(new Pose(_position.ReadValue<Vector3>(), _rotation.ReadValue<Quaternion>()));
+            // A right hand holding a controller has its palm facing left (toward the body centre).
+            palmNormal = palm.rotation * (RightHanded ? Vector3.left : Vector3.right);
+            return true;
+        }
+
+        protected override float ReadGrip() => _grip != null ? _grip.ReadValue<float>() : 0f;
+
+        public override string Status =>
+            ControllerTracked
+                ? $"{(RightHanded ? "right" : "left")} controller {PoseStatus} trigger {Trigger:0.00} ({_position.activeControl?.device.name})"
+                : "no tracked controller";
+    }
+}
