@@ -34,7 +34,7 @@ namespace DiscGolf.Throwing
         public float LoftDegrees = 9f;
         [Tooltip("Seconds for hold-to-charge to go from 0 to full power.")]
         public float ChargeSeconds = 1.1f;
-        [Tooltip("Target closer than this picks a putt automatically.")]
+        [Tooltip("Standing closer than this to the basket picks a putt automatically.")]
         public float AutoPuttDistance = 10f;
         public LayerMask AimMask = ~0;
 
@@ -232,8 +232,10 @@ namespace DiscGolf.Throwing
             Vector3 from = ReleasePoint;
             Vector3 flat = Vector3.ProjectOnPlane(_lockedAim - from, Vector3.up);
             if (flat.sqrMagnitude < 1e-4f) flat = Rig.BodyForward;
-            float targetDistance = flat.magnitude;
-            var type = targetDistance < AutoPuttDistance ? ThrowType.Putt : SelectedType;
+            // Putt by where the player stands, not where they aim: a short aim on a long hole is a
+            // weak drive, not a putt.
+            float basketDistance = Hub.AimTarget != null ? Hub.DistanceToTarget(from) : flat.magnitude;
+            var type = basketDistance < AutoPuttDistance ? ThrowType.Putt : SelectedType;
 
             float speed = Mathf.Lerp(MinSpeed, MaxSpeed, Mathf.Pow(Power, 0.8f));
             if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 11f, Power);

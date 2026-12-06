@@ -52,7 +52,7 @@ namespace DiscGolf.Diagnostics
         bool _handJointsEverSeen;
         float _nextText, _nextLog;
 
-        InputAction _toggleHud, _cycleBackdrop, _cycleMode;
+        InputAction _toggleHud, _cycleBackdrop, _cycleMode, _cycleDifficulty;
 
         string ReportPath => Path.Combine(Application.persistentDataPath, "disx_diag.json");
 
@@ -62,12 +62,13 @@ namespace DiscGolf.Diagnostics
             _toggleHud = Button("<Keyboard>/h", "<XRController>{LeftHand}/primary2DAxisClick");
             _cycleBackdrop = Button("<Keyboard>/b", "<XRController>{LeftHand}/primaryButton");
             _cycleMode = Button("<Keyboard>/m", "<XRController>{LeftHand}/secondaryButton");
+            _cycleDifficulty = Button("<Keyboard>/g", "<XRController>{LeftHand}/gripPressed");
         }
 
         void OnDisable()
         {
             InputSystem.onDeviceChange -= OnDeviceChange;
-            _toggleHud?.Dispose(); _cycleBackdrop?.Dispose(); _cycleMode?.Dispose();
+            _toggleHud?.Dispose(); _cycleBackdrop?.Dispose(); _cycleMode?.Dispose(); _cycleDifficulty?.Dispose();
         }
 
         static InputAction Button(params string[] bindings)
@@ -158,6 +159,7 @@ namespace DiscGolf.Diagnostics
             if (_toggleHud.WasPressedThisFrame() && Panel != null) Panel.gameObject.SetActive(!Panel.gameObject.activeSelf);
             if (_cycleBackdrop.WasPressedThisFrame() && Backdrop != null) Backdrop.Cycle();
             if (_cycleMode.WasPressedThisFrame() && ThrowInput.Instance != null) ThrowInput.Instance.CycleMode();
+            if (_cycleDifficulty.WasPressedThisFrame() && ThrowInput.Instance != null) ThrowInput.Instance.CycleDifficulty();
 
             SampleMic();
             TrackPresses();
@@ -253,7 +255,7 @@ namespace DiscGolf.Diagnostics
             if (hub != null)
             {
                 sb.AppendLine();
-                sb.AppendLine($"<b>Throw</b> mode {hub.Mode} -> active {(hub.ActiveSource != null ? hub.ActiveSource.Mode.ToString() : "none")} | throws {hub.ThrowCount}");
+                sb.AppendLine($"<b>Throw</b> mode {hub.Mode} -> active {(hub.ActiveSource != null ? hub.ActiveSource.Mode.ToString() : "none")} | throws {hub.ThrowCount} | difficulty {hub.Difficulty} (putt help {hub.Putting.Strength * 100f:0}% within {hub.Putting.Radius:0} m)");
                 foreach (var s in hub.Sources)
                     if (s != null) sb.AppendLine($"  {s.Mode}: {(s.IsAvailable ? "" : "(unavailable) ")}{s.Status}");
                 sb.AppendLine($"  last: {hub.LastResult}");
@@ -301,8 +303,8 @@ namespace DiscGolf.Diagnostics
             foreach (var kv in _network) sb.AppendLine($"  {kv.Key}: {kv.Value}");
 
             sb.AppendLine();
-            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
-            sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | stick click panel.  Right: A disc | B backhand/forehand");
+            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | G difficulty | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
+            sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | grip difficulty | stick click panel.  Right: A disc | B backhand/forehand");
             return sb.ToString();
         }
 

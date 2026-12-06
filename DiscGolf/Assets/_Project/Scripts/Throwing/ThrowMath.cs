@@ -91,5 +91,40 @@ namespace DiscGolf.Throwing
             float nudge = Mathf.Clamp(angle, -maxDegrees, maxDegrees);
             return Quaternion.AngleAxis(nudge, Vector3.up) * velocity;
         }
+
+        /// <summary>
+        /// Putting help: bends a throw toward the basket chains by <paramref name="strength"/>
+        /// (0 = untouched, 1 = a perfect line and pace). Direction is turned that fraction of the way
+        /// to the basket, and speed moves that fraction of the way to the pace that would reach the
+        /// chains at the throw's own launch angle. A throw aimed well away (over 45°) is left alone.
+        /// </summary>
+        public static Vector3 PuttAssist(Vector3 velocity, Vector3 from, Vector3 chains, float strength, float gravity)
+        {
+            if (strength <= 0f) return velocity;
+            Vector3 flatV = Vector3.ProjectOnPlane(velocity, Vector3.up);
+            Vector3 flatT = Vector3.ProjectOnPlane(chains - from, Vector3.up);
+            if (flatV.sqrMagnitude < 1e-4f || flatT.sqrMagnitude < 1e-4f) return velocity;
+            float angle = Vector3.SignedAngle(flatV, flatT, Vector3.up);
+            if (Mathf.Abs(angle) > 45f) return velocity;
+
+            float speed = velocity.magnitude;
+            float launch = Mathf.Atan2(velocity.y, flatV.magnitude);
+            Vector3 dir = Quaternion.AngleAxis(angle * strength, Vector3.up) * flatV.normalized;
+
+            // Ballistic pace to reach the chains: v² = g R² / (2 cos²θ (h + R tanθ)), h = drop to the chains.
+            float range = flatT.magnitude;
+            float drop = from.y - chains.y;
+            float cos = Mathf.Cos(launch);
+            float denom = 2f * cos * cos * (drop + range * Mathf.Tan(launch));
+            // Flat or downward throws need absurd ballistic speeds (lift is ignored here), so only
+            // fix pace for a real arc, and never more than half again or half less than thrown.
+            if (launch > 2f * Mathf.Deg2Rad && denom > 1e-3f)
+            {
+                float ideal = Mathf.Sqrt(gravity * range * range / denom);
+                ideal = Mathf.Clamp(ideal, speed * 0.5f, speed * 1.5f);
+                speed = Mathf.Lerp(speed, ideal, strength);
+            }
+            return (dir * Mathf.Cos(launch) + Vector3.up * Mathf.Sin(launch)) * speed;
+        }
     }
 }

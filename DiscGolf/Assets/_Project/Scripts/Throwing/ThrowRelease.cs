@@ -6,6 +6,9 @@ namespace DiscGolf.Throwing
 
     public enum ThrowInputMode { Auto, Hands, Controller, Caddie }
 
+    /// <summary>How much putting help the player gets near the basket. Long throws play the same.</summary>
+    public enum GameDifficulty { Easy, Medium, Hard }
+
     /// <summary>
     /// Everything DiscFlight needs to launch a disc. Every input mode (hands, controller,
     /// Caddie aim-and-flick) produces one of these, so flight never knows how the throw was made.
@@ -21,11 +24,13 @@ namespace DiscGolf.Throwing
         public ThrowType Type;
         public ThrowInputMode Source;
         public bool IsPractice;           // ambiguous release: returned to hand, not counted
+        public float PuttAssist;          // 0..1 putting help applied (0 = none)
 
         public float Speed => Velocity.magnitude;
 
         public override string ToString() =>
             $"{Source} {Type} {Speed:0.0} m/s (raw {RawVelocity.magnitude:0.0}) spin {SpinRps:0.0} rps hyzer {HyzerDegrees:0}° nose {NoseDegrees:0}°" +
+            (PuttAssist > 0f ? $" putt assist {PuttAssist * 100f:0}%" : "") +
             (IsPractice ? " [practice]" : "");
     }
 }
