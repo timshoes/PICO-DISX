@@ -234,11 +234,13 @@ namespace DiscGolf.Throwing
             if (flat.sqrMagnitude < 1e-4f) flat = Rig.BodyForward;
             // Putt by where the player stands, not where they aim: a short aim on a long hole is a
             // weak drive, not a putt.
-            float basketDistance = Hub.AimTarget != null ? Hub.DistanceToTarget(from) : flat.magnitude;
+            float basketDistance = Hub.AimTarget != null
+                ? Vector3.ProjectOnPlane(Hub.AimTarget.position - from, Vector3.up).magnitude
+                : flat.magnitude;
             var type = basketDistance < AutoPuttDistance ? ThrowType.Putt : SelectedType;
 
             float speed = Mathf.Lerp(MinSpeed, MaxSpeed, Mathf.Pow(Power, 0.8f));
-            if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 11f, Power);
+            if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 15f, Power);   // 3 m putts want ~7 m/s, 9 m ~13
             Vector3 dir = Quaternion.AngleAxis(-LoftDegrees, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
             Vector3 v = dir * speed;
             float spin = ThrowMath.SpinRps(speed, type, RightHanded);

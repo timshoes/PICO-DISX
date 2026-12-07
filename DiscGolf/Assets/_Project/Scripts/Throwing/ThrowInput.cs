@@ -27,14 +27,6 @@ namespace DiscGolf.Throwing
         [Tooltip("What aim assist nudges toward, normally the basket.")]
         public Transform AimTarget;
 
-        [Header("Difficulty: putting help near the basket only")]
-        public GameDifficulty Difficulty = GameDifficulty.Medium;
-        public PuttingHelp EasyPutting = new PuttingHelp { Radius = 10f, Strength = 0.6f };
-        public PuttingHelp MediumPutting = new PuttingHelp { Radius = 5f, Strength = 0.3f };
-        public PuttingHelp HardPutting = new PuttingHelp { Radius = 0f, Strength = 0f };
-        [Tooltip("Height of the basket chains above the AimTarget's origin (m).")]
-        public float ChainsHeight = 1.0f;
-
         [Header("Forgiveness")]
         [Tooltip("Indoor throws are short and slow; scale hand speed so 30 m+ holes are reachable.")]
         [Range(1f, 3f)] public float ArmSpeedScale = 1.7f;
@@ -56,45 +48,12 @@ namespace DiscGolf.Throwing
         public event Action<ThrowRelease, DiscFlight> Thrown;
         /// <summary>The last thrown disc came to rest.</summary>
         public event Action<DiscFlight> Landed;
-        public event Action<GameDifficulty> DifficultyChanged;
-
-        const string DifficultyPref = "disx.difficulty";
-
-        public PuttingHelp Putting => Difficulty == GameDifficulty.Easy ? EasyPutting
-                                    : Difficulty == GameDifficulty.Medium ? MediumPutting
-                                    : HardPutting;
 
         void Awake()
         {
             Instance = this;
             foreach (var s in Sources) if (s != null) s.Hub = this;
-            if (PlayerPrefs.HasKey(DifficultyPref))
-                Difficulty = (GameDifficulty)Mathf.Clamp(PlayerPrefs.GetInt(DifficultyPref), 0, 2);
         }
-
-        void Start()
-        {
-            // Draw the putting-help zone with the Caddie reticle's unlit material.
-            Material ringMat = null;
-            foreach (var s in Sources)
-                if (s is CaddieThrowSource c && c.ReticleRenderer != null) ringMat = c.ReticleRenderer.sharedMaterial;
-            if (AimTarget != null) PuttZoneRing.Create(this, ringMat);
-        }
-
-        public void SetDifficulty(GameDifficulty d)
-        {
-            Difficulty = d;
-            PlayerPrefs.SetInt(DifficultyPref, (int)d);
-            PlayerPrefs.Save();
-            Debug.Log($"[DISX] Difficulty -> {d} (putting help {Putting.Strength * 100f:0}% within {Putting.Radius:0} m)");
-            DifficultyChanged?.Invoke(d);
-        }
-
-        public void CycleDifficulty() => SetDifficulty((GameDifficulty)(((int)Difficulty + 1) % 3));
-
-        /// <summary>Flat distance from a point to the basket, or infinity with no basket.</summary>
-        public float DistanceToTarget(Vector3 from) =>
-            AimTarget != null ? Vector3.Distance(Flatten(from), Flatten(AimTarget.position)) : float.PositiveInfinity;
 
         void Update()
         {
@@ -154,15 +113,6 @@ namespace DiscGolf.Throwing
                 v *= ArmSpeedScale;
             }
             if (AimTarget != null) v = ThrowMath.AimAssist(v, release.Position, AimTarget.position, AimAssistDegrees);
-
-            var help = Putting;
-            if (AimTarget != null && help.Strength > 0f && DistanceToTarget(release.Position) <= help.Radius)
-            {
-                Vector3 chains = AimTarget.position + Vector3.up * ChainsHeight;
-                Vector3 helped = ThrowMath.PuttAssist(v, release.Position, chains, help.Strength, -DiscFlight.Gravity.y);
-                if (helped != v) release.PuttAssist = help.Strength;
-                v = helped;
-            }
             release.Velocity = v;
 
             LastRelease = release;
@@ -191,15 +141,6 @@ namespace DiscGolf.Throwing
         }
 
         static Vector3 Flatten(Vector3 v) => new Vector3(v.x, 0f, v.z);
-    }
-
-    [Serializable]
-    public struct PuttingHelp
-    {
-        [Tooltip("Help only applies when the throw starts this close to the basket (m).")]
-        public float Radius;
-        [Tooltip("0 = none, 1 = perfect line and pace.")]
-        [Range(0f, 1f)] public float Strength;
     }
 
     /// <summary>Base for anything that can produce a throw.</summary>

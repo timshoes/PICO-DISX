@@ -30,6 +30,9 @@ namespace DiscGolf.Flight
         public ThrowRelease Release { get; private set; }
         public Vector3 LaunchPoint { get; private set; }
         public float FlightTime { get; private set; }
+        /// <summary>True once the basket caught this disc.</summary>
+        public bool InBasket { get; private set; }
+        public bool IsLoose => Current == State.Flying || Current == State.Rolling;
         public float HorizontalDistance =>
             Vector3.ProjectOnPlane(transform.position - LaunchPoint, Vector3.up).magnitude;
 
@@ -64,6 +67,7 @@ namespace DiscGolf.Flight
             LaunchPoint = release.Position;
             FlightTime = 0f;
             _restTimer = 0f;
+            InBasket = false;
             float spinSign = Mathf.Sign(release.SpinRps == 0 ? 1 : release.SpinRps);
             transform.SetPositionAndRotation(release.Position,
                 ThrowMath.OrientationFor(release.Velocity, release.HyzerDegrees, release.NoseDegrees, spinSign));
@@ -73,6 +77,26 @@ namespace DiscGolf.Flight
             _rb.angularVelocity = Vector3.zero;
             _spinRps = release.SpinRps;
             Current = State.Flying;
+        }
+
+        /// <summary>The basket caught the disc: stop it in the tray and count it as landed.</summary>
+        public void Catch(Vector3 restPoint, Quaternion restRotation)
+        {
+            if (!IsLoose) return;
+            InBasket = true;
+            _rb.linearVelocity = Vector3.zero;
+            _rb.angularVelocity = Vector3.zero;
+            _rb.isKinematic = true;
+            transform.SetPositionAndRotation(restPoint, restRotation);
+            Current = State.Resting;
+            Landed?.Invoke(this);
+        }
+
+        /// <summary>Chains slowed the disc but didn't hold it.</summary>
+        public void Slow(float factor)
+        {
+            if (!IsLoose) return;
+            _rb.linearVelocity *= factor;
         }
 
         void FixedUpdate()

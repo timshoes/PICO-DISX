@@ -1,0 +1,90 @@
+using System.Reflection;
+using System.Text;
+using DiscGolf.Course;
+using DiscGolf.Flight;
+using DiscGolf.Throwing;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace DiscGolf.EditorTools
+{
+    /// <summary>
+    /// Headless check of flight + basket catch: opens the Throw Lab, throws putts at the basket from
+    /// a few distances with stepped physics, and logs which speeds are caught, blow through or miss.
+    /// Batch: -executeMethod DiscGolf.EditorTools.DiscGolfSelfTest.PuttSweep
+    /// </summary>
+    public static class DiscGolfSelfTest
+    {
+        const BindingFlags Any = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+
+        [MenuItem("DiscGolf/Self Test/Putt Sweep")]
+        public static void PuttSweep()
+        {
+            EditorSceneManager.OpenScene(DiscGolfSetup.ScenePath);
+            var basket = Object.FindAnyObjectByType<BasketCatch>(FindObjectsInactive.Include);
+            var bag = Object.FindAnyObjectByType<DiscBag>(FindObjectsInactive.Include);
+            if (basket == null || bag == null) { Debug.LogError("[DISX] Self test: scene is missing the basket or bag"); return; }
+
+            var oldMode = Physics.simulationMode;
+            Physics.simulationMode = SimulationMode.Script;
+            int caughtTotal = 0;
+            var sb = new StringBuilder("[DISX] Putt sweep (putter, 9 deg loft, released at 1.25 m)\n");
+            foreach (float dist in new[] { 3f, 6f, 9f })
+            {
+                sb.Append($"  {dist} m:");
+                for (float v = 3f; v <= 14.01f; v += 0.5f)
+                {
+                    string r = Throw(basket, bag, dist, v, out bool caught);
+                    if (caught) caughtTotal++;
+                    sb.Append($" {v:0.0}={r}");
+                }
+                sb.AppendLine();
+            }
+            // A drive straight through the chains should blow through.
+            string drive = Throw(basket, bag, 4f, 22f, out bool driveCaught, loft: 3f);
+            sb.AppendLine($"  22 m/s smash from 4 m: {drive} (expect not IN)");
+            Physics.simulationMode = oldMode;
+            sb.AppendLine($"  caught {caughtTotal} putts");
+            Debug.Log(sb.ToString());
+        }
+
+        static string Throw(BasketCatch basket, DiscBag bag, float dist, float speed, out bool caught, float loft = 9f)
+        {
+            Vector3 b = basket.transform.position;
+            Vector3 from = b + new Vector3(0f, 1.25f, -dist);
+            Vector3 dir = Quaternion.AngleAxis(-loft, Vector3.right) * Vector3.forward;
+
+            var go = Object.Instantiate(bag.DiscTemplate);
+            go.SetActive(true);
+            var disc = go.GetComponent<DiscFlight>();
+            Invoke(disc, "Awake");
+            disc.Spec = DiscSpec.StarterBag()[0];
+            var release = new ThrowRelease
+            {
+                Position = from, Velocity = dir * speed, RawVelocity = dir * speed,
+                SpinRps = ThrowMath.SpinRps(speed, ThrowType.Putt, true), NoseDegrees = -1f,
+                Type = ThrowType.Putt, Source = ThrowInputMode.Caddie,
+            };
+            disc.Launch(release);
+            typeof(BasketCatch).GetMethod("OnThrown", Any).Invoke(basket, new object[] { release, disc });
+
+            caught = false;
+            for (int i = 0; i < 400 && disc.IsLoose; i++)
+            {
+                Invoke(basket, "FixedUpdate");
+                if (!disc.IsLoose) break;
+                Invoke(disc, "FixedUpdate");
+                Physics.Simulate(Time.fixedDeltaTime);
+            }
+            caught = disc.InBasket;
+            Vector3 p = disc.transform.position;
+            float miss = Vector3.ProjectOnPlane(p - b, Vector3.up).magnitude;
+            Object.DestroyImmediate(go);
+            return caught ? "IN" : (p.z < b.z ? $"short{miss:0.0}" : $"long{miss:0.0}");
+        }
+
+        static void Invoke(object target, string method) =>
+            target.GetType().GetMethod(method, Any)?.Invoke(target, null);
+    }
+}

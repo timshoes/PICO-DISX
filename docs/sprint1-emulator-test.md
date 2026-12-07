@@ -58,5 +58,4 @@ pico-cli files pull /sdcard/Android/data/com.ruscellaimmersive.picodisx/files/di
 | Real throw | - | Hold grip near the bag, swing, let go | Make a fist near the bag, swing, open the hand |
 | Passthrough / backdrop | B | Left X | - |
 | Throw input mode (Auto, Hands, Controller, Caddie) | M | Left Y | - |
-| Difficulty (Easy, Medium, Hard): putting help near the basket, shown as a blue ring | G | Left grip | - |
 | Hide panel | H | Left stick click | - |
