@@ -29,8 +29,8 @@ namespace DiscGolf.EditorTools
             var oldMode = Physics.simulationMode;
             Physics.simulationMode = SimulationMode.Script;
             int caughtTotal = 0;
-            var sb = new StringBuilder("[DISX] Putt sweep (putter, 9 deg loft, released at 1.25 m)\n");
-            foreach (float dist in new[] { 3f, 6f, 9f })
+            var sb = new StringBuilder("[DISX] Putt sweep (putter, Caddie putt loft, released at 1.25 m)\n");
+            foreach (float dist in new[] { 1f, 2f, 3f, 6f, 9f })
             {
                 sb.Append($"  {dist} m:");
                 for (float v = 3f; v <= 14.01f; v += 0.5f)
@@ -56,10 +56,12 @@ namespace DiscGolf.EditorTools
             Debug.Log(sb.ToString());
         }
 
-        static string Throw(BasketCatch basket, DiscBag bag, float dist, float speed, out bool caught, float loft = 9f)
+        static string Throw(BasketCatch basket, DiscBag bag, float dist, float speed, out bool caught, float loft = float.NaN)
         {
             Vector3 b = basket.transform.position;
             Vector3 from = b + new Vector3(0f, 1.25f, -dist);
+            if (float.IsNaN(loft)) // same rule as CaddieThrowSource putts
+                loft = Mathf.Atan2(1.05f - 1.25f, Mathf.Max(dist, 0.3f)) * Mathf.Rad2Deg + Mathf.Clamp(dist * 0.9f, 0f, 9f);
             Vector3 dir = Quaternion.AngleAxis(-loft, Vector3.right) * Vector3.forward;
 
             var go = Object.Instantiate(bag.DiscTemplate);

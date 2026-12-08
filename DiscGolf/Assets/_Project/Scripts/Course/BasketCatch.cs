@@ -14,16 +14,16 @@ namespace DiscGolf.Course
     public class BasketCatch : MonoBehaviour
     {
         [Tooltip("Radius of the chain zone around the pole (m).")]
-        public float ChainRadius = 0.35f;   // chains are ~0.3 m, plus part of the disc radius
+        public float ChainRadius = 0.33f;   // tray radius (66 cm across); chains hang inside it
         [Tooltip("Height range of the chain zone above the basket's origin (m): tray top to band.")]
-        public float ZoneBottom = 0.64f;
-        public float ZoneTop = 1.3f;
+        public float ZoneBottom = 0.60f;   // inside the tray (tray 58-81 cm)
+        public float ZoneTop = 1.32f;      // bottom of the band (chains 81-132 cm)
         [Tooltip("Discs entering faster than this blow through the chains (m/s).")]
         public float BlowThroughSpeed = 16f;
         [Tooltip("How much speed a blow-through keeps.")]
         public float BlowThroughKeep = 0.35f;
         [Tooltip("Where caught discs rest, above the basket's origin (m).")]
-        public float TrayHeight = 0.68f;
+        public float TrayHeight = 0.61f;
 
         public event System.Action<DiscFlight> Caught;
 

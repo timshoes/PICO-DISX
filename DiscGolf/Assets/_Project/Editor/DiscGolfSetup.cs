@@ -354,12 +354,23 @@ namespace DiscGolf.EditorTools
             var root = new GameObject("Basket").transform;
             root.SetParent(parent, false);
             root.position = pos;
-            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.7f, 0f), new Vector3(0.045f, 0.7f, 0.045f), mats["Metal"]);
-            Prim(PrimitiveType.Cylinder, "Tray", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.62f, 0.08f, 0.62f), mats["Metal"]);
+            // Standard basket (PDGA-style target): tray 58-81 cm, 66 cm across; chains 81-132 cm;
+            // band 132-142 cm, 56 cm across.
+            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.71f, 0f), new Vector3(0.048f, 0.71f, 0.048f), mats["Metal"]);
+            // Open-top tray: a floor plus a ring of wall segments, so discs drop in from above.
+            Prim(PrimitiveType.Cylinder, "Tray Floor", root, new Vector3(0f, 0.59f, 0f), new Vector3(0.66f, 0.01f, 0.66f), mats["Metal"]);
+            const int wallSegments = 24;
+            for (int i = 0; i < wallSegments; i++)
+            {
+                float a = i * 360f / wallSegments;
+                var seg = Prim(PrimitiveType.Cube, "Tray Wall", root, Vector3.zero, new Vector3(0.088f, 0.23f, 0.012f), mats["Metal"]);
+                seg.transform.localRotation = Quaternion.Euler(0f, a, 0f);
+                seg.transform.localPosition = seg.transform.localRotation * new Vector3(0f, 0.695f, 0.33f);
+            }
             // Chains have no collider: BasketCatch decides catch or blow-through from the disc's path.
-            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.0f, 0f), new Vector3(0.5f, 0.26f, 0.5f), mats["Chains"], false);
+            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.065f, 0f), new Vector3(0.5f, 0.255f, 0.5f), mats["Chains"], false);
             root.gameObject.AddComponent<BasketCatch>();
-            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.3f, 0f), new Vector3(0.58f, 0.03f, 0.58f), mats["BasketBand"]);
+            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.37f, 0f), new Vector3(0.56f, 0.05f, 0.56f), mats["BasketBand"]);
             Prim(PrimitiveType.Cylinder, "Base", root, new Vector3(0f, 0.02f, 0f), new Vector3(0.5f, 0.02f, 0.5f), mats["Metal"]);
             return root;
         }

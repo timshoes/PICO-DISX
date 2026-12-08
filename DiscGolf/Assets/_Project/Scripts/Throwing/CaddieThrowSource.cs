@@ -250,7 +250,16 @@ namespace DiscGolf.Throwing
 
             float speed = Mathf.Lerp(MinSpeed, MaxSpeed, Mathf.Pow(Power, 0.8f));
             if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 15f, Power);   // 3 m putts want ~7 m/s, 9 m ~13
-            Vector3 dir = Quaternion.AngleAxis(-LoftDegrees, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
+            float loft = LoftDegrees;
+            if (type == ThrowType.Putt && Hub.AimTarget != null)
+            {
+                // Putts are thrown at the chains, not lofted: aim at chain height plus a small arc
+                // that grows with distance, so a tap-in from 1 m goes straight in.
+                float chainsY = Hub.AimTarget.position.y + 1.05f;
+                float toChains = Mathf.Atan2(chainsY - from.y, Mathf.Max(basketDistance, 0.3f)) * Mathf.Rad2Deg;
+                loft = toChains + Mathf.Clamp(basketDistance * 0.9f, 0f, LoftDegrees);
+            }
+            Vector3 dir = Quaternion.AngleAxis(-loft, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
             Vector3 v = dir * speed;
             float spin = ThrowMath.SpinRps(speed, type, RightHanded);
 
