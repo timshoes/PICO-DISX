@@ -14,7 +14,7 @@ namespace DiscGolf.Course
     public class BasketCatch : MonoBehaviour
     {
         [Tooltip("Radius of the chain zone around the pole (m).")]
-        public float ChainRadius = 0.3f;
+        public float ChainRadius = 0.35f;   // chains are ~0.3 m, plus part of the disc radius
         [Tooltip("Height range of the chain zone above the basket's origin (m): tray top to band.")]
         public float ZoneBottom = 0.64f;
         public float ZoneTop = 1.3f;
@@ -59,10 +59,15 @@ namespace DiscGolf.Course
                 var disc = kv.Key;
                 if (disc == null || !disc.IsLoose) { _gone.Add(disc); continue; }
                 Vector3 now = disc.transform.position;
-                if (!_blown.Contains(disc) && PathEntersChains(kv.Value, now))
+                var rb = disc.GetComponent<Rigidbody>();
+                Vector3 vel = rb != null ? rb.linearVelocity : Vector3.zero;
+                // Check where the disc went since the last step, and where it is about to go this
+                // step: without the look-ahead, the pole or band can bounce a centre hit back out
+                // before the path ever shows it inside the chains.
+                Vector3 next = now + vel * (Time.fixedDeltaTime * 1.5f);
+                if (!_blown.Contains(disc) && (PathEntersChains(kv.Value, now) || PathEntersChains(now, next)))
                 {
-                    var rb = disc.GetComponent<Rigidbody>();
-                    float speed = rb != null ? rb.linearVelocity.magnitude : 0f;
+                    float speed = vel.magnitude;
                     if (speed > BlowThroughSpeed)
                     {
                         disc.Slow(BlowThroughKeep);

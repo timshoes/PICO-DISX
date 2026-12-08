@@ -44,6 +44,16 @@ namespace DiscGolf.Throwing
         public string LastResult { get; private set; } = "No throws yet";
         public int ThrowCount { get; private set; }
 
+        /// <summary>
+        /// While set, no new throw can start (the hole flow sets it from release until the player
+        /// is at the lie). <see cref="LockReason"/> says why, for the panel and the aim line.
+        /// </summary>
+        public bool ThrowsLocked { get; private set; }
+        public string LockReason { get; private set; } = "";
+
+        public void LockThrows(string reason) { ThrowsLocked = true; LockReason = reason; }
+        public void UnlockThrows() { ThrowsLocked = false; LockReason = ""; }
+
         /// <summary>A disc left the hand (not raised for practice throws).</summary>
         public event Action<ThrowRelease, DiscFlight> Thrown;
         /// <summary>The last thrown disc came to rest.</summary>

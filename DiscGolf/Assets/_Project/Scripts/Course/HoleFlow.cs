@@ -54,6 +54,8 @@ namespace DiscGolf.Course
         float _slideStartTime;
 
         XRRig Rig => XRRig.Instance;
+        float _thrownAt;
+        const float LostDiscSeconds = 20f;
 
         void Awake()
         {
@@ -96,6 +98,7 @@ namespace DiscGolf.Course
             if (CourseRoot != null) CourseRoot.SetPositionAndRotation(_startPos, _startRot);
             Strokes = 0;
             Complete = false;
+            if (_hub != null) _hub.UnlockThrows();
             Status = "On the tee";
             Debug.Log($"[DISX] {HoleName} start, par {Par}");
             UpdateScoreboard();
@@ -105,6 +108,8 @@ namespace DiscGolf.Course
         {
             if (Complete) return;
             Strokes++;
+            _hub.LockThrows("disc in the air");
+            _thrownAt = Time.time;
             Status = $"Throw {Strokes} in the air";
             UpdateScoreboard();
         }
@@ -116,6 +121,7 @@ namespace DiscGolf.Course
             {
                 Complete = true;
                 Status = $"In the basket! {Strokes} ({ScoreName(Strokes, Par)})";
+                _hub.LockThrows("hole complete, R / left grip to play again");
                 Debug.Log($"[DISX] {HoleName} complete: {Strokes} strokes, par {Par} ({ScoreName(Strokes, Par)})");
                 UpdateScoreboard();
                 return;
@@ -142,7 +148,7 @@ namespace DiscGolf.Course
         /// </summary>
         void MoveToLie(Vector3 lie)
         {
-            if (CourseRoot == null || Rig == null || Basket == null) return;
+            if (CourseRoot == null || Rig == null || Basket == null) { _hub.UnlockThrows(); return; }
             Vector3 player = Rig.HeadPosition; player.y = CourseRoot.position.y;
             Vector3 toBasket = Vector3.ProjectOnPlane(Basket.position - lie, Vector3.up);
             float yaw = toBasket.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(toBasket, Rig.BodyForward, Vector3.up) : 0f;
@@ -157,6 +163,7 @@ namespace DiscGolf.Course
             _toRot = turn * CourseRoot.rotation;
             _slideStartTime = Time.time + SlideDelay;
             _sliding = true;
+            _hub.LockThrows("moving to your lie");
 
             float dist = toBasket.magnitude;
             Status = $"Lie: {dist:0.0} m to the basket";
@@ -168,12 +175,19 @@ namespace DiscGolf.Course
         {
             if (_restart.WasPressedThisFrame()) Restart();
 
+            // A disc that never settles (stuck in a tree, rolling forever) must not lock the game.
+            if (!Complete && !_sliding && _hub != null && _hub.ThrowsLocked && Time.time - _thrownAt > LostDiscSeconds)
+            {
+                Debug.Log("[DISX] Disc never settled; throwing again from here");
+                _hub.UnlockThrows();
+            }
+
             if (_sliding && CourseRoot != null && Time.time >= _slideStartTime)
             {
                 float t = Mathf.Clamp01((Time.time - _slideStartTime) / SlideSeconds);
                 float e = t * t * (3f - 2f * t);
                 CourseRoot.SetPositionAndRotation(Vector3.Lerp(_fromPos, _toPos, e), Quaternion.Slerp(_fromRot, _toRot, e));
-                if (t >= 1f) { _sliding = false; UpdateScoreboard(); }
+                if (t >= 1f) { _sliding = false; _hub.UnlockThrows(); UpdateScoreboard(); }
             }
 
             if (Scoreboard != null && Rig != null && Rig.Head != null)

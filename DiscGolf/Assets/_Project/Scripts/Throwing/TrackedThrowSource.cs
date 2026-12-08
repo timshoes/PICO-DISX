@@ -73,7 +73,7 @@ namespace DiscGolf.Throwing
 
             if (Held == null)
             {
-                if (_gripLatched && !wasLatched && Hub.Bag != null && Hub.Bag.TryTake(palm.position, out var disc))
+                if (_gripLatched && !wasLatched && !Hub.ThrowsLocked && Hub.Bag != null && Hub.Bag.TryTake(palm.position, out var disc))
                 {
                     Held = disc;
                     _window.Clear();

@@ -119,6 +119,15 @@ namespace DiscGolf.Throwing
                 SelectedType = SelectedType == ThrowType.Backhand ? ThrowType.Forehand : ThrowType.Backhand;
             if (_cycleDisc.WasPressedThisFrame() && Hub.Bag != null) Hub.Bag.CycleSelection();
 
+            if (Hub.ThrowsLocked && !_pressed)
+            {
+                // One throw at a time: wait until the player is at the lie.
+                ShowVisuals(false);
+                Power = 0f;
+                return;
+            }
+            ShowVisuals(true);
+
             if (!TryGetAimRay(out var ray)) return;
             Vector2 angles = Angles(ray.direction);
 
@@ -295,7 +304,8 @@ namespace DiscGolf.Throwing
 
         public override string Status =>
             $"aim by {AimSource}, {SelectedType}, disc {(Hub != null && Hub.Bag != null ? Hub.Bag.Selected.Name : "-")}" +
-            (_pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}"
+            (Hub != null && Hub.ThrowsLocked && !_pressed ? $", waiting: {Hub.LockReason}" :
+             _pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}"
                       : (Hint.Length > 0 ? ", " + Hint : ", press, drag back (and sideways to curve), let go"));
     }
 }

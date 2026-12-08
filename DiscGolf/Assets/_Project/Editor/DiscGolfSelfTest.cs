@@ -44,8 +44,15 @@ namespace DiscGolf.EditorTools
             // A drive straight through the chains should blow through.
             string drive = Throw(basket, bag, 4f, 22f, out bool driveCaught, loft: 3f);
             sb.AppendLine($"  22 m/s smash from 4 m: {drive} (expect not IN)");
-            Physics.simulationMode = oldMode;
             sb.AppendLine($"  caught {caughtTotal} putts");
+
+            // Curve check: which way does a tilted backhand lean and drift?
+            foreach (float hyzer in new[] { 30f, -30f })
+            {
+                var r = Fly(bag, 20f, hyzer, out Vector3 up0);
+                sb.AppendLine($"  RHBH midrange 20 m/s hyzer {hyzer:+0;-0}: disc up.x at release {up0.x:+0.00;-0.00} (neg = left side low), lands x {r.x:+0.0;-0.0} z {r.z:0.0}");
+            }
+            Physics.simulationMode = oldMode;
             Debug.Log(sb.ToString());
         }
 
@@ -82,6 +89,31 @@ namespace DiscGolf.EditorTools
             float miss = Vector3.ProjectOnPlane(p - b, Vector3.up).magnitude;
             Object.DestroyImmediate(go);
             return caught ? "IN" : (p.z < b.z ? $"short{miss:0.0}" : $"long{miss:0.0}");
+        }
+
+        static Vector3 Fly(DiscBag bag, float speed, float hyzer, out Vector3 up0)
+        {
+            var go = Object.Instantiate(bag.DiscTemplate);
+            go.SetActive(true);
+            var disc = go.GetComponent<DiscFlight>();
+            Invoke(disc, "Awake");
+            disc.Spec = DiscSpec.StarterBag()[1];
+            Vector3 v = Quaternion.AngleAxis(-8f, Vector3.right) * Vector3.forward * speed;
+            disc.Launch(new ThrowRelease
+            {
+                Position = new Vector3(0f, 1.3f, 0.5f), Velocity = v, RawVelocity = v,
+                SpinRps = ThrowMath.SpinRps(speed, ThrowType.Backhand, true), HyzerDegrees = hyzer, NoseDegrees = -1f,
+                Type = ThrowType.Backhand, Source = ThrowInputMode.Caddie,
+            });
+            up0 = disc.transform.up;
+            for (int i = 0; i < 600 && disc.IsLoose; i++)
+            {
+                Invoke(disc, "FixedUpdate");
+                Physics.Simulate(Time.fixedDeltaTime);
+            }
+            Vector3 p = disc.transform.position;
+            Object.DestroyImmediate(go);
+            return p;
         }
 
         static void Invoke(object target, string method) =>
