@@ -34,7 +34,7 @@ namespace DiscGolf.Throwing
         public float LoftDegrees = 9f;
         [Tooltip("Seconds for hold-to-charge to go from 0 to full power.")]
         public float ChargeSeconds = 1.1f;
-        [Tooltip("Target closer than this picks a putt automatically.")]
+        [Tooltip("Standing closer than this to the basket picks a putt automatically.")]
         public float AutoPuttDistance = 10f;
         public LayerMask AimMask = ~0;
 
@@ -118,6 +118,15 @@ namespace DiscGolf.Throwing
             if (_toggleType.WasPressedThisFrame())
                 SelectedType = SelectedType == ThrowType.Backhand ? ThrowType.Forehand : ThrowType.Backhand;
             if (_cycleDisc.WasPressedThisFrame() && Hub.Bag != null) Hub.Bag.CycleSelection();
+
+            if (Hub.ThrowsLocked && !_pressed)
+            {
+                // One throw at a time: wait until the player is at the lie.
+                ShowVisuals(false);
+                Power = 0f;
+                return;
+            }
+            ShowVisuals(true);
 
             if (!TryGetAimRay(out var ray)) return;
             Vector2 angles = Angles(ray.direction);
@@ -232,12 +241,25 @@ namespace DiscGolf.Throwing
             Vector3 from = ReleasePoint;
             Vector3 flat = Vector3.ProjectOnPlane(_lockedAim - from, Vector3.up);
             if (flat.sqrMagnitude < 1e-4f) flat = Rig.BodyForward;
-            float targetDistance = flat.magnitude;
-            var type = targetDistance < AutoPuttDistance ? ThrowType.Putt : SelectedType;
+            // Putt by where the player stands, not where they aim: a short aim on a long hole is a
+            // weak drive, not a putt.
+            float basketDistance = Hub.AimTarget != null
+                ? Vector3.ProjectOnPlane(Hub.AimTarget.position - from, Vector3.up).magnitude
+                : flat.magnitude;
+            var type = basketDistance < AutoPuttDistance ? ThrowType.Putt : SelectedType;
 
             float speed = Mathf.Lerp(MinSpeed, MaxSpeed, Mathf.Pow(Power, 0.8f));
-            if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 11f, Power);
-            Vector3 dir = Quaternion.AngleAxis(-LoftDegrees, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
+            if (type == ThrowType.Putt) speed = Mathf.Lerp(3f, 15f, Power);   // 3 m putts want ~7 m/s, 9 m ~13
+            float loft = LoftDegrees;
+            if (type == ThrowType.Putt && Hub.AimTarget != null)
+            {
+                // Putts are thrown at the chains, not lofted: aim at chain height plus a small arc
+                // that grows with distance, so a tap-in from 1 m goes straight in.
+                float chainsY = Hub.AimTarget.position.y + 1.05f;
+                float toChains = Mathf.Atan2(chainsY - from.y, Mathf.Max(basketDistance, 0.3f)) * Mathf.Rad2Deg;
+                loft = toChains + Mathf.Clamp(basketDistance * 0.9f, 0f, LoftDegrees);
+            }
+            Vector3 dir = Quaternion.AngleAxis(-loft, Vector3.Cross(Vector3.up, flat.normalized)) * flat.normalized;
             Vector3 v = dir * speed;
             float spin = ThrowMath.SpinRps(speed, type, RightHanded);
 
@@ -291,7 +313,8 @@ namespace DiscGolf.Throwing
 
         public override string Status =>
             $"aim by {AimSource}, {SelectedType}, disc {(Hub != null && Hub.Bag != null ? Hub.Bag.Selected.Name : "-")}" +
-            (_pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}"
+            (Hub != null && Hub.ThrowsLocked && !_pressed ? $", waiting: {Hub.LockReason}" :
+             _pressed ? $", power {Power * 100f:0}% curve {Curve:+0.00;-0.00}"
                       : (Hint.Length > 0 ? ", " + Hint : ", press, drag back (and sideways to curve), let go"));
     }
 }

@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using DiscGolf.Core;
 using DiscGolf.Diagnostics;
+using DiscGolf.Course;
 using DiscGolf.Flight;
 using DiscGolf.Platform;
 using DiscGolf.Throwing;
@@ -35,7 +36,7 @@ namespace DiscGolf.EditorTools
     {
         const string Root = "Assets/_Project";
         const string MaterialsDir = Root + "/Materials";
-        const string ScenePath = Root + "/Scenes/Sprint1_ThrowLab.unity";
+        public const string ScenePath = Root + "/Scenes/Sprint1_ThrowLab.unity";
         const string BuildDir = "../Builds";
         public const string PackageId = "com.ruscellaimmersive.picodisx";
         const string OpenXRSettingsPath = "Assets/XR/Settings/OpenXR Package Settings.asset";
@@ -293,6 +294,29 @@ namespace DiscGolf.EditorTools
             hub.Bag = bag;
             hub.AimTarget = basket;
 
+            // Hole 1: strokes, slide to the lie, basket catch, scoreboard over the basket
+            var holeGo = new GameObject("Hole");
+            var hole = holeGo.AddComponent<HoleFlow>();
+            hole.CourseRoot = course;
+            hole.Tee = course.Find("Tee Pad");
+            hole.Basket = basket;
+            hole.Island = island.transform;
+            hole.Catch = basket.GetComponent<BasketCatch>();
+            var board = new GameObject("Scoreboard");
+            board.transform.SetParent(basket, false);
+            board.transform.localPosition = new Vector3(0f, 2.3f, 0f);
+            var tm = board.AddComponent<TextMesh>();
+            tm.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            tm.fontSize = 96;
+            tm.characterSize = 0.035f;
+            tm.anchor = TextAnchor.LowerCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.richText = true;
+            tm.color = Color.white;
+            tm.text = "Hole 1";
+            board.GetComponent<MeshRenderer>().sharedMaterial = tm.font.material;
+            hole.Scoreboard = tm;
+
             // Passthrough / backdrop + diagnostics panel
             var diagGo = new GameObject("Diagnostics");
             var pb = diagGo.AddComponent<PassthroughBackdrop>();
@@ -330,10 +354,23 @@ namespace DiscGolf.EditorTools
             var root = new GameObject("Basket").transform;
             root.SetParent(parent, false);
             root.position = pos;
-            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.7f, 0f), new Vector3(0.045f, 0.7f, 0.045f), mats["Metal"]);
-            Prim(PrimitiveType.Cylinder, "Tray", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.62f, 0.08f, 0.62f), mats["Metal"]);
-            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.0f, 0f), new Vector3(0.5f, 0.26f, 0.5f), mats["Chains"]);
-            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.3f, 0f), new Vector3(0.58f, 0.03f, 0.58f), mats["BasketBand"]);
+            // Standard basket (PDGA-style target): tray 58-81 cm, 66 cm across; chains 81-132 cm;
+            // band 132-142 cm, 56 cm across.
+            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.71f, 0f), new Vector3(0.048f, 0.71f, 0.048f), mats["Metal"]);
+            // Open-top tray: a floor plus a ring of wall segments, so discs drop in from above.
+            Prim(PrimitiveType.Cylinder, "Tray Floor", root, new Vector3(0f, 0.59f, 0f), new Vector3(0.66f, 0.01f, 0.66f), mats["Metal"]);
+            const int wallSegments = 24;
+            for (int i = 0; i < wallSegments; i++)
+            {
+                float a = i * 360f / wallSegments;
+                var seg = Prim(PrimitiveType.Cube, "Tray Wall", root, Vector3.zero, new Vector3(0.088f, 0.23f, 0.012f), mats["Metal"]);
+                seg.transform.localRotation = Quaternion.Euler(0f, a, 0f);
+                seg.transform.localPosition = seg.transform.localRotation * new Vector3(0f, 0.695f, 0.33f);
+            }
+            // Chains have no collider: BasketCatch decides catch or blow-through from the disc's path.
+            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.065f, 0f), new Vector3(0.5f, 0.255f, 0.5f), mats["Chains"], false);
+            root.gameObject.AddComponent<BasketCatch>();
+            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.37f, 0f), new Vector3(0.56f, 0.05f, 0.56f), mats["BasketBand"]);
             Prim(PrimitiveType.Cylinder, "Base", root, new Vector3(0f, 0.02f, 0f), new Vector3(0.5f, 0.02f, 0.5f), mats["Metal"]);
             return root;
         }
