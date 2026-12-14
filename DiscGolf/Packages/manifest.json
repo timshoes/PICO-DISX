@@ -1,5 +1,6 @@
 {
   "dependencies": {
+    "com.unity.xr.meta-openxr": "2.3.2",
     "com.bytedance.ide.trae": "https://github.com/Pico-Developer/TRAE-Editor-Unity.git#main",
     "com.bytedance.pico.mcp-extensions": "https://github.com/Pico-Developer/Unity-MCP-Extensions.git#main",
     "com.bytedance.pico.spatialadapter": "https://github.com/Pico-Developer/PICO-Unity-SDK.git?path=/SpatialAdapter#main",

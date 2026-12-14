@@ -127,6 +127,12 @@ namespace DiscGolf.EditorTools
             Enable(settings.GetFeature<MetaQuestFeature>(), !pico);
             Enable(settings.GetFeature<OculusTouchControllerProfile>(), !pico);
             Enable(settings.GetFeature<MetaQuestTouchPlusControllerProfile>(), !pico);
+            // Quest passthrough: Unity's Meta OpenXR package provides it through AR Foundation.
+            var metaSession = settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARSessionFeature>();
+            var metaCamera = settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARCameraFeature>();
+            if (metaSession == null || metaCamera == null) Debug.LogWarning("[DISX] Meta OpenXR passthrough features not found in the OpenXR settings");
+            Enable(metaSession, !pico);
+            Enable(metaCamera, !pico);
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             Debug.Log($"[DISX] OpenXR Android features for {target}: " +
