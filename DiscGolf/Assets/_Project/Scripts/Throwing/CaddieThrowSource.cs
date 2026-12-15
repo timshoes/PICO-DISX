@@ -264,6 +264,7 @@ namespace DiscGolf.Throwing
             float spin = ThrowMath.SpinRps(speed, type, RightHanded);
 
             var disc = Hub.Bag != null ? Hub.Bag.SpawnSelected(from, Quaternion.identity) : null;
+            Hub.ReturnLieDiscToBag();
             if (disc == null) return;
             Hub.Submit(new ThrowRelease
             {

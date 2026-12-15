@@ -48,6 +48,7 @@ namespace DiscGolf.Throwing
                 Paint(go, Discs[i].Color);
                 _slots[i] = go.transform;
             }
+            BuildLabels();
         }
 
         void LateUpdate()
@@ -63,6 +64,7 @@ namespace DiscGolf.Throwing
             _fan = Mathf.MoveTowards(_fan, _fanTarget, Time.deltaTime * 4f);
             _fanTarget = 0f;
             LayoutSlots();
+            LayoutLabels();
         }
 
         void LayoutSlots()
@@ -83,9 +85,71 @@ namespace DiscGolf.Throwing
             }
         }
 
+        // Labels: name, flight numbers and weight above each disc while the bag is fanned out.
+        TextMesh[] _labels;
+        Vector3 _lastHand;
+        float _lastHandTime = -1f;
+
+        void BuildLabels()
+        {
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            _labels = new TextMesh[Discs.Length];
+            for (int i = 0; i < Discs.Length; i++)
+            {
+                var go = new GameObject("Label " + Discs[i].Name);
+                go.transform.SetParent(transform, false);
+                var tm = go.AddComponent<TextMesh>();
+                tm.font = font;
+                go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+                tm.fontSize = 64;
+                tm.characterSize = 0.0022f;
+                tm.anchor = TextAnchor.LowerCenter;
+                tm.alignment = TextAlignment.Center;
+                tm.richText = true;
+                var s = Discs[i];
+                tm.text = $"<b>{s.Name}</b>\n{s.FlightNumbers}\n{s.Weight:0} g";
+                go.SetActive(false);
+                _labels[i] = tm;
+            }
+        }
+
+        void LayoutLabels()
+        {
+            if (_labels == null) return;
+            var rig = XRRig.Instance;
+            int nearest = -1;
+            if (Time.time - _lastHandTime < 0.2f)
+            {
+                float best = float.MaxValue;
+                for (int i = 0; i < _slots.Length; i++)
+                {
+                    float d = Vector3.Distance(_lastHand, _slots[i].position);
+                    if (d < best) { best = d; nearest = i; }
+                }
+            }
+            for (int i = 0; i < _labels.Length; i++)
+            {
+                var tm = _labels[i];
+                bool show = _fan > 0.6f;
+                if (tm.gameObject.activeSelf != show) tm.gameObject.SetActive(show);
+                if (!show) continue;
+                // Stagger heights so neighbouring labels don't overlap.
+                float lift = 0.07f + (i % 2) * 0.055f;
+                tm.transform.position = _slots[i].position + Vector3.up * lift;
+                if (rig != null)
+                {
+                    Vector3 look = tm.transform.position - rig.HeadPosition;
+                    if (look.sqrMagnitude > 1e-4f) tm.transform.rotation = Quaternion.LookRotation(look, Vector3.up);
+                }
+                tm.color = i == nearest ? new Color(1f, 0.92f, 0.3f) : Color.white;
+                tm.transform.localScale = Vector3.one * (i == nearest ? 1.25f : 1f);
+            }
+        }
         /// <summary>Called each frame by a tracked hand or controller: fans the bag when it is near.</summary>
         public void ReportHand(Vector3 handPosition)
         {
+            _lastHand = handPosition;
+            _lastHandTime = Time.time;
             if (Vector3.Distance(handPosition, transform.position + transform.up * 0.1f) < FanRadius)
                 _fanTarget = 1f;
         }

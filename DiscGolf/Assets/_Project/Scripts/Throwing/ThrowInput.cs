@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DiscGolf.Core;
 using DiscGolf.Flight;
 using UnityEngine;
@@ -28,12 +29,12 @@ namespace DiscGolf.Throwing
         public Transform AimTarget;
 
         [Header("Forgiveness")]
-        [Tooltip("Indoor throws are short and slow; scale hand speed so 30 m+ holes are reachable.")]
-        [Range(1f, 3f)] public float ArmSpeedScale = 1.7f;
+        [Tooltip("Small boost for indoor swings, which are shorter than a real run-up. 1 = your real hand speed.")]
+        [Range(1f, 3f)] public float ArmSpeedScale = 1.15f;
         [Tooltip("Max degrees a throw is nudged toward the target line. 0 = off.")]
         [Range(0f, 15f)] public float AimAssistDegrees = 5f;
         [Tooltip("Hand speeds above this are tracking spikes, not throws (m/s, before scaling).")]
-        public float WobbleClampSpeed = 25f;
+        public float WobbleClampSpeed = 22f;
         [Tooltip("Releases slower than this return to the hand as a practice throw (m/s, before scaling).")]
         public float MinThrowSpeed = 0.8f;
 
@@ -146,8 +147,40 @@ namespace DiscGolf.Throwing
             LastResult = $"{disc.Release.Source} {disc.Release.Type} with {disc.Spec.Name}: " +
                          $"{disc.HorizontalDistance:0.0} m in {disc.FlightTime:0.0} s{where}";
             Debug.Log("[DISX] Landed: " + LastResult);
+            // The disc stays where it landed (it marks the lie) until it is picked up, or a new
+            // disc is taken from the bag and this one goes back in.
+            if (disc.InBasket) _basketDiscs.Add(disc);
+            else { ReturnLieDiscToBag(); LieDisc = disc; }
             Landed?.Invoke(disc);
-            Destroy(disc.gameObject, 8f);
+        }
+
+        readonly List<DiscFlight> _basketDiscs = new List<DiscFlight>();
+
+        /// <summary>The disc lying at the player's lie, waiting to be picked up.</summary>
+        public DiscFlight LieDisc { get; private set; }
+
+        /// <summary>The player picked the lie disc up: it is in the hand now.</summary>
+        public void PickUpLieDisc()
+        {
+            if (LieDisc == null) return;
+            LieDisc.transform.SetParent(null, true);
+            LieDisc.SetHeld();
+            LieDisc = null;
+        }
+
+        /// <summary>A new disc came out of the bag (or the hole restarted): the lie disc goes back in.</summary>
+        public void ReturnLieDiscToBag()
+        {
+            if (LieDisc != null) Destroy(LieDisc.gameObject);
+            LieDisc = null;
+        }
+
+        /// <summary>Clear every disc on the course, for a new hole.</summary>
+        public void ClearDiscs()
+        {
+            ReturnLieDiscToBag();
+            foreach (var d in _basketDiscs) if (d != null) Destroy(d.gameObject);
+            _basketDiscs.Clear();
         }
 
         static Vector3 Flatten(Vector3 v) => new Vector3(v.x, 0f, v.z);

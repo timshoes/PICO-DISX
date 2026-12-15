@@ -31,6 +31,8 @@ namespace DiscGolf.Course
         [Header("Feel")]
         public float SlideSeconds = 1.2f;
         public float SlideDelay = 0.8f;
+        [Tooltip("How far behind the disc (toward the tee side of the basket line) the player ends up, m.")]
+        public float StandBehindLie = 0.5f;
 
         [Header("Scoreboard")]
         public TextMesh Scoreboard;
@@ -98,7 +100,7 @@ namespace DiscGolf.Course
             if (CourseRoot != null) CourseRoot.SetPositionAndRotation(_startPos, _startRot);
             Strokes = 0;
             Complete = false;
-            if (_hub != null) _hub.UnlockThrows();
+            if (_hub != null) { _hub.ClearDiscs(); _hub.UnlockThrows(); }
             Status = "On the tee";
             Debug.Log($"[DISX] {HoleName} start, par {Par}");
             UpdateScoreboard();
@@ -159,7 +161,9 @@ namespace DiscGolf.Course
             _fromRot = CourseRoot.rotation;
             Vector3 rotatedPos = lie + turn * (CourseRoot.position - lie);
             Vector3 lieFlat = new Vector3(lie.x, CourseRoot.position.y, lie.z);
-            _toPos = rotatedPos + (player - lieFlat);
+            // Stand just behind the disc, on the line from the basket, so it is in front of you.
+            Vector3 stand = player + Rig.BodyForward * StandBehindLie;
+            _toPos = rotatedPos + (stand - lieFlat);
             _toRot = turn * CourseRoot.rotation;
             _slideStartTime = Time.time + SlideDelay;
             _sliding = true;

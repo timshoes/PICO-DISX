@@ -101,7 +101,7 @@ namespace DiscGolf.Flight
 
         void FixedUpdate()
         {
-            if (Current == State.Held) return;
+            if (Current == State.Held || _rb.isKinematic) return;
             float dt = Time.fixedDeltaTime;
             _rb.AddForce(Gravity * _rb.mass, ForceMode.Force);
 
@@ -121,6 +121,7 @@ namespace DiscGolf.Flight
                     if (_restTimer > 0.5f && Current != State.Resting)
                     {
                         Current = State.Resting;
+                        _rb.isKinematic = true; // stays put (and moves with the course) until picked up
                         Landed?.Invoke(this);
                     }
                 }
