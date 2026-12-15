@@ -228,8 +228,8 @@ namespace DiscGolf.EditorTools
             var rig = originGo.AddComponent<XRRig>();
             rig.Origin = origin;
             rig.Head = cam;
-            AddControllerMarker(offset.transform, "Left Controller", "{LeftHand}", mats["Marker"]);
-            AddControllerMarker(offset.transform, "Right Controller", "{RightHand}", mats["Marker"]);
+            var leftMarker = AddControllerMarker(offset.transform, "Left Controller", "{LeftHand}", mats["Marker"]);
+            var rightMarker = AddControllerMarker(offset.transform, "Right Controller", "{RightHand}", mats["Marker"]);
 
             // Course island, tee and basket (always visible, also over passthrough)
             var course = new GameObject("Course").transform;
@@ -285,6 +285,12 @@ namespace DiscGolf.EditorTools
             var caddie = throwing.AddComponent<CaddieThrowSource>();
             caddie.Controller = controller;
             caddie.Hands = hands;
+            var outline = new GameObject("Hand Outlines").AddComponent<HandOutline>();
+            outline.LineMaterial = mats["HandLine"];
+            outline.PinchMaterial = mats["HandPinch"];
+            outline.LeftMarker = leftMarker;
+            outline.RightMarker = rightMarker;
+            outline.Hands = hands;
             var aimLine = new GameObject("Caddie Aim Line").AddComponent<LineRenderer>();
             aimLine.widthMultiplier = 0.04f;
             aimLine.sharedMaterial = mats["Aim"];
@@ -343,7 +349,7 @@ namespace DiscGolf.EditorTools
         static InputActionProperty Prop(string binding, string controlType) =>
             new InputActionProperty(new InputAction(binding: binding, expectedControlType: controlType));
 
-        static void AddControllerMarker(Transform parent, string name, string hand, Material mat)
+        static GameObject AddControllerMarker(Transform parent, string name, string hand, Material mat)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -353,6 +359,7 @@ namespace DiscGolf.EditorTools
             tpd.trackingStateInput = Prop($"<XRController>{hand}/trackingState", "Integer");
             var marker = Prim(PrimitiveType.Cube, "Marker", go.transform, Vector3.zero, new Vector3(0.03f, 0.03f, 0.08f), mat, false);
             marker.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            return marker;
         }
 
         static Transform BuildBasket(Transform parent, Vector3 pos, Dictionary<string, Material> mats)
@@ -502,6 +509,8 @@ namespace DiscGolf.EditorTools
                 ["DiscStripe"] = Mat("DiscStripe", lit, new Color(0.1f, 0.1f, 0.12f), 0.3f),
                 ["Marker"] = Mat("ControllerMarker", lit, new Color(0.9f, 0.9f, 0.95f), 0.4f),
                 ["Aim"] = Mat("CaddieAim", unlit, new Color(1f, 0.95f, 0.6f), 0f),
+                ["HandLine"] = Mat("HandLine", unlit, new Color(0.92f, 0.95f, 1f), 0f),
+                ["HandPinch"] = Mat("HandPinch", unlit, new Color(1f, 0.85f, 0.2f), 0f),
                 ["Reticle"] = Mat("CaddieReticle", unlit, new Color(1f, 1f, 1f), 0f),
             };
 

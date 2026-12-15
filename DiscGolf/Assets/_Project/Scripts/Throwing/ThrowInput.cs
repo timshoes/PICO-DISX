@@ -207,7 +207,7 @@ namespace DiscGolf.Throwing
 
         protected virtual void OnActiveChanged(bool active) { }
 
-        protected bool RightHanded => Hub == null || Hub.RightHanded;
+        public bool RightHanded => Hub == null || Hub.RightHanded;
         protected XRRig Rig => XRRig.Instance;
     }
 }
