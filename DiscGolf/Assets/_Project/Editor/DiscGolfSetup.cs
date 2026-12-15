@@ -286,8 +286,10 @@ namespace DiscGolf.EditorTools
             caddie.Controller = controller;
             caddie.Hands = hands;
             var outline = new GameObject("Hand Outlines").AddComponent<HandOutline>();
-            outline.LineMaterial = mats["HandLine"];
-            outline.PinchMaterial = mats["HandPinch"];
+            outline.HandMaterial = mats["HandLine"];
+            outline.SelectMaterial = mats["HandPinch"];
+            outline.LeftHandRoot = AddHandModel(leftMarker.transform.parent.parent, "Left");
+            outline.RightHandRoot = AddHandModel(leftMarker.transform.parent.parent, "Right");
             outline.LeftMarker = leftMarker;
             outline.RightMarker = rightMarker;
             outline.Hands = hands;
@@ -314,6 +316,23 @@ namespace DiscGolf.EditorTools
             hole.Basket = basket;
             hole.Island = island.transform;
             hole.Catch = basket.GetComponent<BasketCatch>();
+
+            // Mixed reality ground: a 10 m patch under the lie and a raised green under the basket;
+            // the island stays as an invisible collider.
+            var liePatch = Prim(PrimitiveType.Cylinder, "Lie Patch", course, new Vector3(0f, -0.048f, 0.6f), new Vector3(20f, 0.05f, 20f), mats["Grass"], false);
+            liePatch.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.23f, 0f), new Vector3(8f, 0.5f, 8f), mats["Grass"], false);
+            green.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var terrain = holeGo.AddComponent<MixedRealityTerrain>();
+            terrain.CourseRoot = course;
+            terrain.IslandRenderer = island.GetComponent<Renderer>();
+            terrain.LiePatch = liePatch.transform;
+            terrain.Basket = basket;
+            var pieces = new List<Transform>();
+            foreach (Transform child in course)
+                if (child.name == "Tree" || child.name == "Tee Pad" || child.name.StartsWith("Marker ")) pieces.Add(child);
+            terrain.Pieces = pieces.ToArray();
+            hole.Terrain = terrain;
             var board = new GameObject("Scoreboard");
             board.transform.SetParent(basket, false);
             board.transform.localPosition = new Vector3(0f, 2.3f, 0f);
@@ -348,6 +367,21 @@ namespace DiscGolf.EditorTools
 
         static InputActionProperty Prop(string binding, string controlType) =>
             new InputActionProperty(new InputAction(binding: binding, expectedControlType: controlType));
+
+        const string HandPrefabDir = "Assets/_Project/ThirdParty/XRHandsVisualizer/Prefabs";
+
+        /// <summary>Skinned hand from the XR Hands sample, posed by XRHandSkeletonDriver (PICO and Quest).</summary>
+        static GameObject AddHandModel(Transform trackingSpace, string side)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{HandPrefabDir}/{side} Hand Tracking.prefab");
+            if (prefab == null) { Debug.LogError($"[DISX] Missing hand prefab for {side}"); return null; }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, trackingSpace);
+            PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            go.name = side + " Hand";
+            // We show and hide the mesh ourselves (HandOutline); the sample controller would fight it.
+            foreach (var mc in go.GetComponentsInChildren<UnityEngine.XR.Hands.XRHandMeshController>(true)) Object.DestroyImmediate(mc);
+            return go;
+        }
 
         static GameObject AddControllerMarker(Transform parent, string name, string hand, Material mat)
         {
@@ -509,8 +543,8 @@ namespace DiscGolf.EditorTools
                 ["DiscStripe"] = Mat("DiscStripe", lit, new Color(0.1f, 0.1f, 0.12f), 0.3f),
                 ["Marker"] = Mat("ControllerMarker", lit, new Color(0.9f, 0.9f, 0.95f), 0.4f),
                 ["Aim"] = Mat("CaddieAim", unlit, new Color(1f, 0.95f, 0.6f), 0f),
-                ["HandLine"] = Mat("HandLine", unlit, new Color(0.92f, 0.95f, 1f), 0f),
-                ["HandPinch"] = Mat("HandPinch", unlit, new Color(1f, 0.85f, 0.2f), 0f),
+                ["HandLine"] = Mat("HandRim", Shader.Find("DiscGolf/HandRim"), new Color(0.95f, 0.97f, 1f), 0f),
+                ["HandPinch"] = Mat("HandRimSelect", Shader.Find("DiscGolf/HandRim"), new Color(1f, 0.85f, 0.2f), 0f),
                 ["Reticle"] = Mat("CaddieReticle", unlit, new Color(1f, 1f, 1f), 0f),
             };
 

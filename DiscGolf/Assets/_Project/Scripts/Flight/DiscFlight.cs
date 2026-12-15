@@ -57,7 +57,7 @@ namespace DiscGolf.Flight
         {
             Current = State.Held;
             if (_rb == null) _rb = GetComponent<Rigidbody>();
-            _rb.isKinematic = true;
+            Park();
             _spinRps = 0f;
         }
 
@@ -72,6 +72,7 @@ namespace DiscGolf.Flight
             transform.SetPositionAndRotation(release.Position,
                 ThrowMath.OrientationFor(release.Velocity, release.HyzerDegrees, release.NoseDegrees, spinSign));
             _rb.isKinematic = false;
+            _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.freezeRotation = true;     // attitude is driven by the flight model while airborne
             _rb.linearVelocity = release.Velocity;
             _rb.angularVelocity = Vector3.zero;
@@ -86,10 +87,21 @@ namespace DiscGolf.Flight
             InBasket = true;
             _rb.linearVelocity = Vector3.zero;
             _rb.angularVelocity = Vector3.zero;
-            _rb.isKinematic = true;
+            Park();
             transform.SetPositionAndRotation(restPoint, restRotation);
             Current = State.Resting;
             Landed?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Stop simulating and stay put. Interpolation is turned off: an interpolated kinematic body
+        /// keeps its world pose, so it would ignore the course moving under it (the disc looked
+        /// glued to the player while the course slid to the next lie).
+        /// </summary>
+        void Park()
+        {
+            _rb.interpolation = RigidbodyInterpolation.None;
+            _rb.isKinematic = true;
         }
 
         /// <summary>Chains slowed the disc but didn't hold it.</summary>
@@ -121,7 +133,7 @@ namespace DiscGolf.Flight
                     if (_restTimer > 0.5f && Current != State.Resting)
                     {
                         Current = State.Resting;
-                        _rb.isKinematic = true; // stays put (and moves with the course) until picked up
+                        Park();
                         Landed?.Invoke(this);
                     }
                 }
@@ -132,7 +144,7 @@ namespace DiscGolf.Flight
             if (transform.position.y < -50f && Current != State.Resting)
             {
                 Current = State.Resting;
-                _rb.isKinematic = true;
+                Park();
                 Landed?.Invoke(this);
             }
         }

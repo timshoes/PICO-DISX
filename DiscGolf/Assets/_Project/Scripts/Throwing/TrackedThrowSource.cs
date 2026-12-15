@@ -34,9 +34,16 @@ namespace DiscGolf.Throwing
         [Header("Picking up the disc from the ground")]
         public float PickUpRadius = 0.25f;
 
+        [Header("Holding out of view")]
+        [Tooltip("Hands farther than this from the view direction (degrees) are out of the tracking cameras; an open hand there is ignored.")]
+        public float HandViewAngle = 50f;
+        [Tooltip("Hands closer to the head than this (m), e.g. a disc pulled to the chest, are treated as out of view.")]
+        public float MinViewDistance = 0.25f;
+
         protected DiscFlight Held;
         readonly VelocityWindow _window = new VelocityWindow();
         bool _gripLatched;          // grip closed (with hysteresis)
+        int _openFrames;
         float _lostTime;
         Pose _lastPalm;
         Vector3 _lastPalmNormal;
@@ -80,8 +87,8 @@ namespace DiscGolf.Throwing
                     // Tracking usually drops in the fastest part of a throw: treat that as the release.
                     float peak = _window.PeakSpeed(now, 0.25f, Hub.WobbleClampSpeed, out double peakTime);
                     if (peak >= AutoReleaseSpeed && MovingForward(peakTime)) { Release(peakTime, "tracking lost mid-swing"); return; }
+                    // Otherwise keep holding: the disc waits in the hand until tracking comes back.
                     _lostTime += Time.deltaTime;
-                    if (_lostTime > LostTrackingGrace) DropHeld("tracking lost while holding");
                 }
                 return;
             }
@@ -94,7 +101,15 @@ namespace DiscGolf.Throwing
             Grip = ReadGrip();
             bool wasLatched = _gripLatched;
             if (!_gripLatched && Grip >= GrabThreshold) _gripLatched = true;
-            else if (_gripLatched && Grip <= ReleaseThreshold) _gripLatched = false;
+            else if (_gripLatched && Grip <= ReleaseThreshold)
+            {
+                // Fingers out of the headset cameras' view (disc at the chest, arm behind you) are
+                // guessed by the tracker and often read as open: only trust an open hand in view,
+                // and for two frames in a row.
+                if (Held == null || InView(grabPoint)) { if (++_openFrames >= 2) _gripLatched = false; }
+                else _openFrames = 0;
+            }
+            else _openFrames = 0;
 
             if (Hub.Bag != null && Held == null) Hub.Bag.ReportHand(grabPoint);
 
@@ -118,6 +133,16 @@ namespace DiscGolf.Throwing
                 float current = _window.PeakSpeed(now, 0.035f, Hub.WobbleClampSpeed, out _);
                 if (current < swingPeak * FollowThroughFraction) Release(swingPeakTime, "follow-through");
             }
+        }
+
+        /// <summary>Is a point inside the headset cameras' comfortable tracking view?</summary>
+        bool InView(Vector3 point)
+        {
+            if (Rig == null || Rig.Head == null) return true;
+            Vector3 head = Rig.HeadPosition;
+            Vector3 to = point - head;
+            if (to.magnitude < MinViewDistance) return false;
+            return Vector3.Angle(Rig.Head.transform.forward, to) < HandViewAngle;
         }
 
         /// <summary>The swing around <paramref name="at"/> heads toward the target, not back into the reach-back.</summary>

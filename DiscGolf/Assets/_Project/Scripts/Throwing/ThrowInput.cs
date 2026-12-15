@@ -134,6 +134,7 @@ namespace DiscGolf.Throwing
             Debug.Log($"[DISX] Throw #{ThrowCount}: {release} disc={disc.Spec.Name}");
 
             disc.Landed += OnDiscLanded;
+            if (!_onCourse.Contains(disc)) _onCourse.Add(disc);
             disc.Launch(release);
             Thrown?.Invoke(release, disc);
         }
@@ -150,7 +151,7 @@ namespace DiscGolf.Throwing
             // The disc stays where it landed (it marks the lie) until it is picked up, or a new
             // disc is taken from the bag and this one goes back in.
             if (disc.InBasket) _basketDiscs.Add(disc);
-            else { ReturnLieDiscToBag(); LieDisc = disc; }
+            else { if (LieDisc != null && LieDisc != disc) Destroy(LieDisc.gameObject); LieDisc = disc; }
             Landed?.Invoke(disc);
         }
 
@@ -165,6 +166,7 @@ namespace DiscGolf.Throwing
             if (LieDisc == null) return;
             LieDisc.transform.SetParent(null, true);
             LieDisc.SetHeld();
+            _onCourse.Remove(LieDisc);
             LieDisc = null;
         }
 
@@ -173,13 +175,26 @@ namespace DiscGolf.Throwing
         {
             if (LieDisc != null) Destroy(LieDisc.gameObject);
             LieDisc = null;
+            // Also any earlier disc that never settled (rolled away, stuck): only basket discs stay.
+            for (int i = _onCourse.Count - 1; i >= 0; i--)
+            {
+                var d = _onCourse[i];
+                if (d == null) { _onCourse.RemoveAt(i); continue; }
+                if (d.InBasket || d.Current == DiscFlight.State.Flying) continue;
+                Destroy(d.gameObject);
+                _onCourse.RemoveAt(i);
+            }
         }
+
+        readonly List<DiscFlight> _onCourse = new List<DiscFlight>();
 
         /// <summary>Clear every disc on the course, for a new hole.</summary>
         public void ClearDiscs()
         {
             ReturnLieDiscToBag();
             foreach (var d in _basketDiscs) if (d != null) Destroy(d.gameObject);
+            foreach (var d in _onCourse) if (d != null) Destroy(d.gameObject);
+            _onCourse.Clear();
             _basketDiscs.Clear();
         }
 

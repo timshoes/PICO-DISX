@@ -27,6 +27,8 @@ namespace DiscGolf.Course
         public Transform Island;
         public float IslandRadius = 29.5f;
         public BasketCatch Catch;
+        [Tooltip("Mixed reality ground: only the area around the lie and the basket green is shown.")]
+        public MixedRealityTerrain Terrain;
 
         [Header("Feel")]
         public float SlideSeconds = 1.2f;
@@ -101,6 +103,7 @@ namespace DiscGolf.Course
             Strokes = 0;
             Complete = false;
             if (_hub != null) { _hub.ClearDiscs(); _hub.UnlockThrows(); }
+            if (Terrain != null && Tee != null) Terrain.SetLie(Tee.position);
             Status = "On the tee";
             Debug.Log($"[DISX] {HoleName} start, par {Par}");
             UpdateScoreboard();
@@ -132,6 +135,7 @@ namespace DiscGolf.Course
             Vector3 lie = ClampToIsland(disc.transform.position);
             // Keep the landed disc with the course so it slides along and marks the lie.
             if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
+            if (Terrain != null) Terrain.SetLie(lie);
             MoveToLie(lie);
         }
 
