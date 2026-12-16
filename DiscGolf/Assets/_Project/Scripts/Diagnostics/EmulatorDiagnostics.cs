@@ -257,6 +257,8 @@ namespace DiscGolf.Diagnostics
                 foreach (var s in hub.Sources)
                     if (s != null) sb.AppendLine($"  {s.Mode}: {(s.IsAvailable ? "" : "(unavailable) ")}{s.Status}");
                 sb.AppendLine($"  last: {hub.LastResult}");
+                var hole = FindAnyObjectByType<DiscGolf.Course.HoleFlow>();
+                if (hole != null) sb.AppendLine($"<b>{hole.HoleName}</b> par {hole.Par} | strokes {hole.Strokes} | {hole.Status}");
             }
 
             // Input devices
@@ -301,8 +303,8 @@ namespace DiscGolf.Diagnostics
             foreach (var kv in _network) sb.AppendLine($"  {kv.Key}: {kv.Value}");
 
             sb.AppendLine();
-            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
-            sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | stick click panel.  Right: A disc | B backhand/forehand");
+            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | R replay hole | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
+            sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | grip replay hole | stick click panel.  Right: A disc | B backhand/forehand");
             return sb.ToString();
         }
 

@@ -45,6 +45,24 @@ namespace DiscGolf.Throwing
             return length;
         }
 
+        /// <summary>Fastest step speed in the last <paramref name="seconds"/>, and when it happened.</summary>
+        public float PeakSpeed(double now, float seconds, float maxSpeed, out double peakTime)
+        {
+            float peak = 0f;
+            peakTime = now;
+            for (int i = 1; i < _samples.Count; i++)
+            {
+                var a = _samples[i - 1];
+                var b = _samples[i];
+                if (now - b.Time > seconds) continue;
+                double dt = b.Time - a.Time;
+                if (dt < 1e-4 || dt > 0.25) continue;
+                float s = Mathf.Min(Vector3.Distance(a.Position, b.Position) / (float)dt, maxSpeed);
+                if (s > peak) { peak = s; peakTime = b.Time; }
+            }
+            return peak;
+        }
+
         /// <summary>
         /// Estimate the release velocity from the samples in the last <paramref name="window"/> seconds.
         /// Each step velocity is clamped to <paramref name="maxSpeed"/> (wobble filter), then averaged
@@ -63,7 +81,7 @@ namespace DiscGolf.Throwing
             {
                 var a = _samples[i - 1];
                 var b = _samples[i];
-                if (now - b.Time > window) continue;
+                if (now - b.Time > window || b.Time > now + 1e-6) continue;
 
                 double dt = b.Time - a.Time;
                 if (dt < 1e-4 || dt > 0.25) continue; // duplicate frame, or a gap too long to bridge

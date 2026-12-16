@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using DiscGolf.Core;
 using DiscGolf.Diagnostics;
+using DiscGolf.Course;
 using DiscGolf.Flight;
 using DiscGolf.Platform;
 using DiscGolf.Throwing;
@@ -35,7 +36,7 @@ namespace DiscGolf.EditorTools
     {
         const string Root = "Assets/_Project";
         const string MaterialsDir = Root + "/Materials";
-        const string ScenePath = Root + "/Scenes/Sprint1_ThrowLab.unity";
+        public const string ScenePath = Root + "/Scenes/Sprint1_ThrowLab.unity";
         const string BuildDir = "../Builds";
         public const string PackageId = "com.ruscellaimmersive.picodisx";
         const string OpenXRSettingsPath = "Assets/XR/Settings/OpenXR Package Settings.asset";
@@ -126,6 +127,12 @@ namespace DiscGolf.EditorTools
             Enable(settings.GetFeature<MetaQuestFeature>(), !pico);
             Enable(settings.GetFeature<OculusTouchControllerProfile>(), !pico);
             Enable(settings.GetFeature<MetaQuestTouchPlusControllerProfile>(), !pico);
+            // Quest passthrough: Unity's Meta OpenXR package provides it through AR Foundation.
+            var metaSession = settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARSessionFeature>();
+            var metaCamera = settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARCameraFeature>();
+            if (metaSession == null || metaCamera == null) Debug.LogWarning("[DISX] Meta OpenXR passthrough features not found in the OpenXR settings");
+            Enable(metaSession, !pico);
+            Enable(metaCamera, !pico);
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             Debug.Log($"[DISX] OpenXR Android features for {target}: " +
@@ -221,20 +228,28 @@ namespace DiscGolf.EditorTools
             var rig = originGo.AddComponent<XRRig>();
             rig.Origin = origin;
             rig.Head = cam;
-            AddControllerMarker(offset.transform, "Left Controller", "{LeftHand}", mats["Marker"]);
-            AddControllerMarker(offset.transform, "Right Controller", "{RightHand}", mats["Marker"]);
+            var leftMarker = AddControllerMarker(offset.transform, "Left Controller", "{LeftHand}", mats["Marker"]);
+            var rightMarker = AddControllerMarker(offset.transform, "Right Controller", "{RightHand}", mats["Marker"]);
 
             // Course island, tee and basket (always visible, also over passthrough)
             var course = new GameObject("Course").transform;
-            var island = Prim(PrimitiveType.Cylinder, "Island", course, new Vector3(0f, -0.05f, 14f), new Vector3(60f, 0.05f, 60f), mats["Grass"]);
+            var island = Prim(PrimitiveType.Cylinder, "Island", course, new Vector3(0f, -0.05f, 25f), new Vector3(220f, 0.05f, 220f), mats["Grass"]);
             Object.DestroyImmediate(island.GetComponent<Collider>());
             var islandCol = island.AddComponent<MeshCollider>();
             islandCol.sharedMesh = island.GetComponent<MeshFilter>().sharedMesh;
             Prim(PrimitiveType.Cube, "Tee Pad", course, new Vector3(0f, 0.005f, 0.6f), new Vector3(1.5f, 0.02f, 3f), mats["Concrete"]);
             var basket = BuildBasket(course, new Vector3(0f, 0f, 25f), mats);
-            BuildTree(course, new Vector3(-6f, 0f, 14f), 1.0f, mats, true);
-            BuildTree(course, new Vector3(7f, 0f, 30f), 1.2f, mats, true);
-            BuildTree(course, new Vector3(-9f, 0f, 36f), 0.9f, mats, true);
+            // Trees are obstacles to throw around, each on its own small patch of grass.
+            var courseTrees = new List<Transform>();
+            var treePatches = new List<Transform>();
+            foreach (var (tp, ts) in new[] { (new Vector3(-3f, 0f, 11f), 1.0f), (new Vector3(4f, 0f, 16f), 1.1f), (new Vector3(-5f, 0f, 30f), 0.9f), (new Vector3(5.5f, 0f, 33f), 1.2f), (new Vector3(1.5f, 0f, 7f), 0.8f), (new Vector3(-1.5f, 0f, 22f), 1.0f) })
+            {
+                var tree = BuildTree(course, tp, ts, mats, true);
+                var patch = Prim(PrimitiveType.Cylinder, "Tree Grass", tree, new Vector3(0f, -0.045f / ts, 0f), new Vector3(2f / ts, 0.05f / ts, 2f / ts), mats["Grass"], false);
+                patch.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                courseTrees.Add(tree);
+                treePatches.Add(patch.transform);
+            }
             for (int m = 10; m <= 40; m += 10)
                 Prim(PrimitiveType.Cube, $"Marker {m} m", course, new Vector3(-1.6f, 0.01f, m), new Vector3(0.6f, 0.02f, 0.12f), mats["Concrete"], false);
 
@@ -278,6 +293,14 @@ namespace DiscGolf.EditorTools
             var caddie = throwing.AddComponent<CaddieThrowSource>();
             caddie.Controller = controller;
             caddie.Hands = hands;
+            var outline = new GameObject("Hand Outlines").AddComponent<HandOutline>();
+            outline.HandMaterial = mats["HandLine"];
+            outline.SelectMaterial = mats["HandPinch"];
+            outline.LeftHandRoot = AddHandModel(leftMarker.transform.parent.parent, "Left");
+            outline.RightHandRoot = AddHandModel(leftMarker.transform.parent.parent, "Right");
+            outline.LeftMarker = leftMarker;
+            outline.RightMarker = rightMarker;
+            outline.Hands = hands;
             var aimLine = new GameObject("Caddie Aim Line").AddComponent<LineRenderer>();
             aimLine.widthMultiplier = 0.04f;
             aimLine.sharedMaterial = mats["Aim"];
@@ -292,6 +315,54 @@ namespace DiscGolf.EditorTools
             hub.Sources = new ThrowSourceBase[] { hands, controller, caddie };
             hub.Bag = bag;
             hub.AimTarget = basket;
+
+            // Hole 1: strokes, slide to the lie, basket catch, scoreboard over the basket
+            var holeGo = new GameObject("Hole");
+            var hole = holeGo.AddComponent<HoleFlow>();
+            hole.CourseRoot = course;
+            hole.Tee = course.Find("Tee Pad");
+            hole.Basket = basket;
+            hole.Island = island.transform;
+            hole.Catch = basket.GetComponent<BasketCatch>();
+
+            // Mixed reality ground: you stand in your room on the concrete tee, and the basket has a
+            // raised green 5 m across; everything else is passthrough. The island stays as an
+            // invisible collider so discs land where they would on the hole.
+            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.19f, 0f), new Vector3(10f, 0.4f, 10f), mats["Grass"], false);
+            green.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            var terrain = holeGo.AddComponent<MixedRealityTerrain>();
+            terrain.CourseRoot = course;
+            terrain.IslandRenderer = island.GetComponent<Renderer>();
+            terrain.LieRadius = 0f;
+            terrain.GreenRadius = 5f;
+            terrain.Green = green.transform;
+            terrain.TreePatches = treePatches.ToArray();
+            hole.Trees = courseTrees.ToArray();
+            hole.IslandRadius = 109f;
+            var menu = holeGo.AddComponent<HoleMenu>();
+            menu.Hole = hole;
+            menu.ButtonMaterial = mats["Button"];
+            menu.ButtonPressedMaterial = mats["ButtonPressed"];
+            terrain.Basket = basket;
+            var pieces = new List<Transform>();
+            foreach (Transform child in course)
+                if (child.name.StartsWith("Marker ")) pieces.Add(child);
+            terrain.Pieces = pieces.ToArray();
+            hole.Terrain = terrain;
+            var board = new GameObject("Scoreboard");
+            board.transform.SetParent(basket, false);
+            board.transform.localPosition = new Vector3(0f, 2.3f, 0f);
+            var tm = board.AddComponent<TextMesh>();
+            tm.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            tm.fontSize = 96;
+            tm.characterSize = 0.035f;
+            tm.anchor = TextAnchor.LowerCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.richText = true;
+            tm.color = Color.white;
+            tm.text = "Hole 1";
+            board.GetComponent<MeshRenderer>().sharedMaterial = tm.font.material;
+            hole.Scoreboard = tm;
 
             // Passthrough / backdrop + diagnostics panel
             var diagGo = new GameObject("Diagnostics");
@@ -313,7 +384,22 @@ namespace DiscGolf.EditorTools
         static InputActionProperty Prop(string binding, string controlType) =>
             new InputActionProperty(new InputAction(binding: binding, expectedControlType: controlType));
 
-        static void AddControllerMarker(Transform parent, string name, string hand, Material mat)
+        const string HandPrefabDir = "Assets/_Project/ThirdParty/XRHandsVisualizer/Prefabs";
+
+        /// <summary>Skinned hand from the XR Hands sample, posed by XRHandSkeletonDriver (PICO and Quest).</summary>
+        static GameObject AddHandModel(Transform trackingSpace, string side)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{HandPrefabDir}/{side} Hand Tracking.prefab");
+            if (prefab == null) { Debug.LogError($"[DISX] Missing hand prefab for {side}"); return null; }
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, trackingSpace);
+            PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            go.name = side + " Hand";
+            // We show and hide the mesh ourselves (HandOutline); the sample controller would fight it.
+            foreach (var mc in go.GetComponentsInChildren<UnityEngine.XR.Hands.XRHandMeshController>(true)) Object.DestroyImmediate(mc);
+            return go;
+        }
+
+        static GameObject AddControllerMarker(Transform parent, string name, string hand, Material mat)
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
@@ -323,6 +409,7 @@ namespace DiscGolf.EditorTools
             tpd.trackingStateInput = Prop($"<XRController>{hand}/trackingState", "Integer");
             var marker = Prim(PrimitiveType.Cube, "Marker", go.transform, Vector3.zero, new Vector3(0.03f, 0.03f, 0.08f), mat, false);
             marker.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            return marker;
         }
 
         static Transform BuildBasket(Transform parent, Vector3 pos, Dictionary<string, Material> mats)
@@ -330,23 +417,37 @@ namespace DiscGolf.EditorTools
             var root = new GameObject("Basket").transform;
             root.SetParent(parent, false);
             root.position = pos;
-            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.7f, 0f), new Vector3(0.045f, 0.7f, 0.045f), mats["Metal"]);
-            Prim(PrimitiveType.Cylinder, "Tray", root, new Vector3(0f, 0.62f, 0f), new Vector3(0.62f, 0.08f, 0.62f), mats["Metal"]);
-            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.0f, 0f), new Vector3(0.5f, 0.26f, 0.5f), mats["Chains"]);
-            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.3f, 0f), new Vector3(0.58f, 0.03f, 0.58f), mats["BasketBand"]);
+            // Standard basket (PDGA-style target): tray 58-81 cm, 66 cm across; chains 81-132 cm;
+            // band 132-142 cm, 56 cm across.
+            Prim(PrimitiveType.Cylinder, "Pole", root, new Vector3(0f, 0.71f, 0f), new Vector3(0.048f, 0.71f, 0.048f), mats["Metal"]);
+            // Open-top tray: a floor plus a ring of wall segments, so discs drop in from above.
+            Prim(PrimitiveType.Cylinder, "Tray Floor", root, new Vector3(0f, 0.59f, 0f), new Vector3(0.66f, 0.01f, 0.66f), mats["Metal"]);
+            const int wallSegments = 24;
+            for (int i = 0; i < wallSegments; i++)
+            {
+                float a = i * 360f / wallSegments;
+                var seg = Prim(PrimitiveType.Cube, "Tray Wall", root, Vector3.zero, new Vector3(0.088f, 0.23f, 0.012f), mats["Metal"]);
+                seg.transform.localRotation = Quaternion.Euler(0f, a, 0f);
+                seg.transform.localPosition = seg.transform.localRotation * new Vector3(0f, 0.695f, 0.33f);
+            }
+            // Chains have no collider: BasketCatch decides catch or blow-through from the disc's path.
+            Prim(PrimitiveType.Cylinder, "Chains", root, new Vector3(0f, 1.065f, 0f), new Vector3(0.5f, 0.255f, 0.5f), mats["Chains"], false);
+            root.gameObject.AddComponent<BasketCatch>();
+            Prim(PrimitiveType.Cylinder, "Top Band", root, new Vector3(0f, 1.37f, 0f), new Vector3(0.56f, 0.05f, 0.56f), mats["BasketBand"]);
             Prim(PrimitiveType.Cylinder, "Base", root, new Vector3(0f, 0.02f, 0f), new Vector3(0.5f, 0.02f, 0.5f), mats["Metal"]);
             return root;
         }
 
-        static void BuildTree(Transform parent, Vector3 pos, float scale, Dictionary<string, Material> mats, bool colliders)
+        static Transform BuildTree(Transform parent, Vector3 pos, float scale, Dictionary<string, Material> mats, bool colliders)
         {
             var root = new GameObject("Tree").transform;
             root.SetParent(parent, false);
             root.position = pos;
             root.localScale = Vector3.one * scale;
             Prim(PrimitiveType.Cylinder, "Trunk", root, new Vector3(0f, 1.2f, 0f), new Vector3(0.3f, 1.2f, 0.3f), mats["Trunk"], colliders);
-            Prim(PrimitiveType.Sphere, "Leaves", root, new Vector3(0f, 3.4f, 0f), new Vector3(2.4f, 3.2f, 2.4f), mats["Leaves"], false);
-            Prim(PrimitiveType.Sphere, "Leaves Top", root, new Vector3(0.2f, 4.7f, -0.1f), new Vector3(1.5f, 1.9f, 1.5f), mats["Leaves"], false);
+            Prim(PrimitiveType.Sphere, "Leaves", root, new Vector3(0f, 3.4f, 0f), new Vector3(2.4f, 3.2f, 2.4f), mats["Leaves"], colliders);
+            Prim(PrimitiveType.Sphere, "Leaves Top", root, new Vector3(0.2f, 4.7f, -0.1f), new Vector3(1.5f, 1.9f, 1.5f), mats["Leaves"], colliders);
+            return root;
         }
 
         static GameObject BuildDiscTemplate(Dictionary<string, Material> mats)
@@ -459,6 +560,10 @@ namespace DiscGolf.EditorTools
                 ["DiscStripe"] = Mat("DiscStripe", lit, new Color(0.1f, 0.1f, 0.12f), 0.3f),
                 ["Marker"] = Mat("ControllerMarker", lit, new Color(0.9f, 0.9f, 0.95f), 0.4f),
                 ["Aim"] = Mat("CaddieAim", unlit, new Color(1f, 0.95f, 0.6f), 0f),
+                ["HandLine"] = Mat("HandRim", Shader.Find("DiscGolf/HandRim"), new Color(0.95f, 0.97f, 1f), 0f),
+                ["HandPinch"] = Mat("HandRimSelect", Shader.Find("DiscGolf/HandRim"), new Color(1f, 0.85f, 0.2f), 0f),
+                ["Button"] = Mat("MenuButton", unlit, new Color(0.10f, 0.32f, 0.36f), 0f),
+                ["ButtonPressed"] = Mat("MenuButtonPressed", unlit, new Color(0.95f, 0.75f, 0.2f), 0f),
                 ["Reticle"] = Mat("CaddieReticle", unlit, new Color(1f, 1f, 1f), 0f),
             };
 

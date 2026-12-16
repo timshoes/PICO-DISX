@@ -6,8 +6,10 @@ namespace DiscGolf.Throwing
 {
     /// <summary>
     /// Bare-hand throwing from XR Hands joint data (works on PICO and Quest through OpenXR's
-    /// XR_EXT_hand_tracking). Grip = how curled the four fingers are; release = opening the hand.
-    /// Also exposes a pinch for Caddie mode and per-hand stats for the diagnostics panel.
+    /// XR_EXT_hand_tracking). Grip = a thumb-and-index pinch, the way a disc is held by the rim;
+    /// release = opening the pinch. The disc is held flat (parallel to the ground with the palm
+    /// facing in), rim between thumb and fingers. Also exposes the pinch for Caddie mode and
+    /// per-hand stats for the diagnostics panel.
     /// </summary>
     public class HandThrowSource : TrackedThrowSource
     {
@@ -15,6 +17,18 @@ namespace DiscGolf.Throwing
 
         [Tooltip("Thumb-to-index tip distance (m) that counts as a pinch.")]
         public float PinchDistance = 0.025f;
+        [Tooltip("Thumb-to-index distance (m) for a fully closed (1) and fully open (0) grip.")]
+        public float PinchClosed = 0.015f;
+        public float PinchOpen = 0.06f;
+        [Tooltip("Roll from the palm to the disc, degrees (90 = disc flat when the palm faces in). Mirrored for the left hand.")]
+        public float HoldRollDegrees = 90f;
+        [Tooltip("How far the disc centre sits from the pinch, out of the palm (m). A disc is 21 cm across.")]
+        public float HoldReach = 0.09f;
+        [Tooltip("How far the disc centre sits from the pinch toward the fingertips (m).")]
+        public float HoldForward = 0.02f;
+
+        Vector3 _cachedPinch;
+        float _cachedPinchDistance = 1f;
 
         static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
         XRHandSubsystem _subsystem;
@@ -77,10 +91,31 @@ namespace DiscGolf.Throwing
             // OpenXR palm joint: +Y points out of the back of the hand, so the palm faces -Y.
             _cachedNormal = _cachedPalm.rotation * Vector3.down;
             _cachedCurl = FingerCurl(hand);
+            _cachedPinchDistance = 1f;
+            _cachedPinch = _cachedPalm.position;
             if (hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb) &&
                 hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index))
-                IsPinching = Vector3.Distance(thumb.position, index.position) < PinchDistance;
+            {
+                _cachedPinchDistance = Vector3.Distance(thumb.position, index.position);
+                _cachedPinch = Rig.ToWorld(new Pose((thumb.position + index.position) * 0.5f, Quaternion.identity)).position;
+                IsPinching = _cachedPinchDistance < PinchDistance;
+            }
             _cachedTracked = true;
+        }
+
+        /// <summary>0 = thumb and index apart, 1 = touching.</summary>
+        public float PinchAmount { get { Refresh(); return 1f - Mathf.Clamp01((_cachedPinchDistance - PinchClosed) / Mathf.Max(PinchOpen - PinchClosed, 1e-3f)); } }
+
+        protected override Vector3 GrabPoint(Pose palm) { Refresh(); return _cachedPinch; }
+
+        protected override Pose HoldPose(Pose palm, Vector3 palmNormal)
+        {
+            Refresh();
+            float roll = RightHanded ? HoldRollDegrees : -HoldRollDegrees;
+            Quaternion rot = palm.rotation * Quaternion.Euler(0f, 0f, roll);
+            Vector3 fingers = palm.rotation * Vector3.forward;
+            Vector3 centre = _cachedPinch + palmNormal * HoldReach + fingers * HoldForward;
+            return new Pose(centre, rot);
         }
 
         protected override bool TryGetPalm(out Pose palm, out Vector3 palmNormal)
@@ -91,7 +126,7 @@ namespace DiscGolf.Throwing
             return _cachedTracked;
         }
 
-        protected override float ReadGrip() => Curl;
+        protected override float ReadGrip() => PinchAmount;
 
         /// <summary>Average bend of index..little fingers, 0 = straight, 1 = fist.</summary>
         static float FingerCurl(XRHand hand)

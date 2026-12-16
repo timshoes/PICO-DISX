@@ -30,6 +30,9 @@ namespace DiscGolf.Flight
         public ThrowRelease Release { get; private set; }
         public Vector3 LaunchPoint { get; private set; }
         public float FlightTime { get; private set; }
+        /// <summary>True once the basket caught this disc.</summary>
+        public bool InBasket { get; private set; }
+        public bool IsLoose => Current == State.Flying || Current == State.Rolling;
         public float HorizontalDistance =>
             Vector3.ProjectOnPlane(transform.position - LaunchPoint, Vector3.up).magnitude;
 
@@ -54,7 +57,7 @@ namespace DiscGolf.Flight
         {
             Current = State.Held;
             if (_rb == null) _rb = GetComponent<Rigidbody>();
-            _rb.isKinematic = true;
+            Park();
             _spinRps = 0f;
         }
 
@@ -64,10 +67,12 @@ namespace DiscGolf.Flight
             LaunchPoint = release.Position;
             FlightTime = 0f;
             _restTimer = 0f;
+            InBasket = false;
             float spinSign = Mathf.Sign(release.SpinRps == 0 ? 1 : release.SpinRps);
             transform.SetPositionAndRotation(release.Position,
                 ThrowMath.OrientationFor(release.Velocity, release.HyzerDegrees, release.NoseDegrees, spinSign));
             _rb.isKinematic = false;
+            _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.freezeRotation = true;     // attitude is driven by the flight model while airborne
             _rb.linearVelocity = release.Velocity;
             _rb.angularVelocity = Vector3.zero;
@@ -75,9 +80,40 @@ namespace DiscGolf.Flight
             Current = State.Flying;
         }
 
+        /// <summary>The basket caught the disc: stop it in the tray and count it as landed.</summary>
+        public void Catch(Vector3 restPoint, Quaternion restRotation)
+        {
+            if (!IsLoose) return;
+            InBasket = true;
+            _rb.linearVelocity = Vector3.zero;
+            _rb.angularVelocity = Vector3.zero;
+            Park();
+            transform.SetPositionAndRotation(restPoint, restRotation);
+            Current = State.Resting;
+            Landed?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Stop simulating and stay put. Interpolation is turned off: an interpolated kinematic body
+        /// keeps its world pose, so it would ignore the course moving under it (the disc looked
+        /// glued to the player while the course slid to the next lie).
+        /// </summary>
+        void Park()
+        {
+            _rb.interpolation = RigidbodyInterpolation.None;
+            _rb.isKinematic = true;
+        }
+
+        /// <summary>Chains slowed the disc but didn't hold it.</summary>
+        public void Slow(float factor)
+        {
+            if (!IsLoose) return;
+            _rb.linearVelocity *= factor;
+        }
+
         void FixedUpdate()
         {
-            if (Current == State.Held) return;
+            if (Current == State.Held || _rb.isKinematic) return;
             float dt = Time.fixedDeltaTime;
             _rb.AddForce(Gravity * _rb.mass, ForceMode.Force);
 
@@ -97,6 +133,7 @@ namespace DiscGolf.Flight
                     if (_restTimer > 0.5f && Current != State.Resting)
                     {
                         Current = State.Resting;
+                        Park();
                         Landed?.Invoke(this);
                     }
                 }
@@ -107,7 +144,7 @@ namespace DiscGolf.Flight
             if (transform.position.y < -50f && Current != State.Resting)
             {
                 Current = State.Resting;
-                _rb.isKinematic = true;
+                Park();
                 Landed?.Invoke(this);
             }
         }
