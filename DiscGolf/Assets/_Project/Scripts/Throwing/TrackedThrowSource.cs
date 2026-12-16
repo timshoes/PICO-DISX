@@ -15,7 +15,7 @@ namespace DiscGolf.Throwing
     {
         [Header("Grip (0 = open, 1 = closed)")]
         [Range(0f, 1f)] public float GrabThreshold = 0.7f;
-        [Range(0f, 1f)] public float ReleaseThreshold = 0.4f;
+        [Range(0f, 1f)] public float ReleaseThreshold = 0.5f;
 
         [Header("Release velocity")]
         [Tooltip("Seconds of motion before the release used for velocity.")]
@@ -33,10 +33,14 @@ namespace DiscGolf.Throwing
 
         [Header("Picking up the disc from the ground")]
         public float PickUpRadius = 0.25f;
+        [Tooltip("Reach toward the disc on the ground (within this many degrees, seen from your head) and pinch: it flies to your hand.")]
+        public float FlyToHandAngle = 12f;
+        public float FlyToHandRange = 12f;
+        public float FlyToHandSeconds = 0.3f;
 
         [Header("Holding out of view")]
         [Tooltip("Hands farther than this from the view direction (degrees) are out of the tracking cameras; an open hand there is ignored.")]
-        public float HandViewAngle = 50f;
+        public float HandViewAngle = 75f;
         [Tooltip("Hands closer to the head than this (m), e.g. a disc pulled to the chest, are treated as out of view.")]
         public float MinViewDistance = 0.25f;
 
@@ -44,12 +48,17 @@ namespace DiscGolf.Throwing
         readonly VelocityWindow _window = new VelocityWindow();
         bool _gripLatched;          // grip closed (with hysteresis)
         int _openFrames;
+        Pose _flyFrom;
+        float _flyT = 1f;
         float _lostTime;
         Pose _lastPalm;
         Vector3 _lastPalmNormal;
         Vector3 _lastGrabPoint;
 
         public override bool IsBusy => Held != null;
+        public override DiscFlight HeldDisc => Held;
+        /// <summary>The hand is reaching toward the disc on the ground (pinch now to fly it in).</summary>
+        public bool TargetingLieDisc { get; private set; }
         public float Grip { get; private set; }
         public bool Tracked { get; private set; }
         public string LastReleaseReason { get; private set; } = "-";
@@ -115,12 +124,20 @@ namespace DiscGolf.Throwing
 
             if (Held == null)
             {
+                TargetingLieDisc = Hub.LieDisc != null && PointingAt(grabPoint, Hub.LieDisc.transform.position);
                 if (_gripLatched && !wasLatched && !Hub.ThrowsLocked) TryGrab(grabPoint);
                 return;
             }
 
             // Holding: the disc follows the hand, and the window records the grab point.
             var hold = HoldPose(palm, palmNormal);
+            if (_flyT < 1f)
+            {
+                // Flying from the ground to the hand.
+                _flyT = Mathf.Min(1f, _flyT + Time.deltaTime / Mathf.Max(FlyToHandSeconds, 0.01f));
+                float e = _flyT * _flyT * (3f - 2f * _flyT);
+                hold = new Pose(Vector3.Lerp(_flyFrom.position, hold.position, e), Quaternion.Slerp(_flyFrom.rotation, hold.rotation, e));
+            }
             Held.transform.SetPositionAndRotation(hold.position, hold.rotation);
             _window.Add(now, grabPoint);
 
@@ -154,24 +171,38 @@ namespace DiscGolf.Throwing
             return flat.magnitude > 1e-3f && Vector3.Dot(flat.normalized, fwd) > 0.5f;
         }
 
+        /// <summary>Is the hand reaching toward <paramref name="target"/> (seen from the head)?</summary>
+        bool PointingAt(Vector3 grabPoint, Vector3 target)
+        {
+            if (Rig == null) return false;
+            Vector3 head = Rig.HeadPosition;
+            Vector3 toTarget = target - head;
+            if (toTarget.magnitude > FlyToHandRange) return false;
+            return Vector3.Angle(grabPoint - head, toTarget) < FlyToHandAngle;
+        }
+
         void TryGrab(Vector3 grabPoint)
         {
-            // The disc on the ground at your lie can be picked up and thrown again.
-            var lie = Hub.LieDisc;
-            if (lie != null && Vector3.Distance(grabPoint, lie.transform.position) < PickUpRadius)
-            {
-                Hub.PickUpLieDisc();
-                Held = lie;
-                _window.Clear();
-                Debug.Log($"[DISX] {Mode}: picked up {lie.Spec.Name} from the ground");
-                return;
-            }
+            // A hand in the bag takes from the bag (and the disc on the ground goes back in).
             if (Hub.Bag != null && Hub.Bag.TryTake(grabPoint, out var disc))
             {
                 Hub.ReturnLieDiscToBag();
                 Held = disc;
+                _flyT = 1f;
                 _window.Clear();
+                return;
             }
+            // The disc on the ground at your lie can be picked up, or reached for: it flies to the hand.
+            var lie = Hub.LieDisc;
+            if (lie == null) return;
+            bool close = Vector3.Distance(grabPoint, lie.transform.position) < PickUpRadius;
+            if (!close && !PointingAt(grabPoint, lie.transform.position)) return;
+            Hub.PickUpLieDisc();
+            Held = lie;
+            _window.Clear();
+            _flyFrom = new Pose(lie.transform.position, lie.transform.rotation);
+            _flyT = close ? 1f : 0f;
+            Debug.Log($"[DISX] {Mode}: picked up {lie.Spec.Name} from the ground{(close ? "" : " (flew to the hand)")}");
         }
 
         void Release(double at, string reason)

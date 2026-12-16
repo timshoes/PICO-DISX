@@ -64,7 +64,7 @@ namespace DiscGolf.Core
         }
 
         bool Selecting(bool isRight) =>
-            Hands != null && Hands.RightHanded == isRight && !Hands.IsBusy && Hands.Grip >= Hands.GrabThreshold;
+            Hands != null && Hands.RightHanded == isRight && !Hands.IsBusy && (Hands.Grip >= Hands.GrabThreshold || Hands.TargetingLieDisc);
 
         void Show(Renderer[] rs, bool on, bool selecting)
         {

@@ -3,9 +3,9 @@ using UnityEngine;
 namespace DiscGolf.Course
 {
     /// <summary>
-    /// Mixed reality look: only the ground near you exists. A round patch of terrain (10 m radius)
-    /// sits under the current lie, and the basket stands on its own small raised green; everything
-    /// else is your room through passthrough. The full course ground is still there as an invisible
+    /// Mixed reality look: only a little course exists in your room. You start on the concrete tee,
+    /// and the basket stands on its own raised green (5 m across); everything else is your room
+    /// through passthrough. An optional patch can sit under the current lie (LieRadius > 0). The full course ground is still there as an invisible
     /// collider, so a disc lands where it would on the real hole. Trees and other course pieces only
     /// appear (and only block discs) while they are on the lie patch or the basket green.
     /// </summary>

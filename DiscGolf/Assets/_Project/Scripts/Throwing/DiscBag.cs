@@ -82,6 +82,8 @@ namespace DiscGolf.Throwing
                 _slots[i].localRotation = Quaternion.Slerp(stowedRot, fannedRot, _fan);
                 float scale = i == SelectedIndex ? 1.08f : 1f;
                 _slots[i].localScale = DiscTemplate.transform.localScale * scale;
+                bool inBag = !IsOut(i);
+                if (_slots[i].gameObject.activeSelf != inBag) _slots[i].gameObject.SetActive(inBag);
             }
         }
 
@@ -130,7 +132,7 @@ namespace DiscGolf.Throwing
             for (int i = 0; i < _labels.Length; i++)
             {
                 var tm = _labels[i];
-                bool show = _fan > 0.6f;
+                bool show = _fan > 0.6f && !IsOut(i);
                 if (tm.gameObject.activeSelf != show) tm.gameObject.SetActive(show);
                 if (!show) continue;
                 // Stagger heights so neighbouring labels don't overlap.
@@ -145,6 +147,9 @@ namespace DiscGolf.Throwing
                 tm.transform.localScale = Vector3.one * (i == nearest ? 1.25f : 1f);
             }
         }
+        /// <summary>This disc is out of the bag (in a hand, flying or on the ground).</summary>
+        bool IsOut(int i) => ThrowInput.Instance != null && ThrowInput.Instance.IsDiscOut(Discs[i]);
+
         /// <summary>Called each frame by a tracked hand or controller: fans the bag when it is near.</summary>
         public void ReportHand(Vector3 handPosition)
         {
@@ -163,6 +168,7 @@ namespace DiscGolf.Throwing
             float bestDist = GrabRadius;
             for (int i = 0; i < _slots.Length; i++)
             {
+                if (IsOut(i)) continue;
                 float d = Vector3.Distance(handPosition, _slots[i].position);
                 if (d < bestDist) { bestDist = d; best = i; }
             }

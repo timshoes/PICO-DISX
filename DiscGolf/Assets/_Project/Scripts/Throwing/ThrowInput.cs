@@ -188,6 +188,19 @@ namespace DiscGolf.Throwing
 
         readonly List<DiscFlight> _onCourse = new List<DiscFlight>();
 
+        /// <summary>
+        /// Is this disc out of the bag right now: in a hand, in the air, or on the ground? The bag
+        /// doesn't offer a disc that is out (one of each disc, like a real bag).
+        /// </summary>
+        public bool IsDiscOut(DiscSpec spec)
+        {
+            if (spec == null) return false;
+            if (LieDisc != null && LieDisc.Spec == spec) return true;
+            foreach (var d in _onCourse) if (d != null && !d.InBasket && d.Spec == spec) return true;
+            if (Sources != null) foreach (var s in Sources) if (s != null && s.HeldDisc != null && s.HeldDisc.Spec == spec) return true;
+            return false;
+        }
+
         /// <summary>Clear every disc on the course, for a new hole.</summary>
         public void ClearDiscs()
         {
@@ -210,6 +223,8 @@ namespace DiscGolf.Throwing
         public abstract bool IsAvailable { get; }
         /// <summary>Holding a disc or mid-gesture: don't switch away.</summary>
         public virtual bool IsBusy => false;
+        /// <summary>The disc in this source's hand, if any.</summary>
+        public virtual DiscFlight HeldDisc => null;
         public bool IsActiveSource { get; private set; }
         /// <summary>One line for the diagnostics panel.</summary>
         public abstract string Status { get; }

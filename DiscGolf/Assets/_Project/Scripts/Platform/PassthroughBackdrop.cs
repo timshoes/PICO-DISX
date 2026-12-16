@@ -74,8 +74,10 @@ namespace DiscGolf.Platform
                 return false;
             }
 #if ENABLE_PICO_OPENXR_SDK && !UNITY_EDITOR
-            // The PICO define is on for every Android build, so only take this path on a PICO runtime.
-            if (PassthroughFeature.isExtensionEnable) return TryPicoPassthrough(out why);
+            // The PICO define is on for every Android build, and PICO's feature reports its extension
+            // as enabled on Quest too (both use XR_FB_passthrough), so only take the PICO path when the
+            // PICO runtime actually supports it; otherwise use AR Foundation (Meta).
+            if (PassthroughFeature.isExtensionEnable && PicoSupported() && TryPicoPassthrough(out why)) return true;
 #endif
 #if !UNITY_EDITOR
             // Quest (and any other runtime with an AR Foundation camera provider): Unity's Meta
@@ -118,6 +120,14 @@ namespace DiscGolf.Platform
             why = "Meta passthrough on (AR camera)";
             return true;
         }
+
+#if ENABLE_PICO_OPENXR_SDK && !UNITY_EDITOR
+        static bool PicoSupported()
+        {
+            try { return PassthroughFeature.IsPassthroughSupported(); }
+            catch (System.Exception) { return false; }
+        }
+#endif
 
 #if ENABLE_PICO_OPENXR_SDK && !UNITY_EDITOR
         bool TryPicoPassthrough(out string why)

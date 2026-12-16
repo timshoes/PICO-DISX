@@ -317,20 +317,20 @@ namespace DiscGolf.EditorTools
             hole.Island = island.transform;
             hole.Catch = basket.GetComponent<BasketCatch>();
 
-            // Mixed reality ground: a 10 m patch under the lie and a raised green under the basket;
-            // the island stays as an invisible collider.
-            var liePatch = Prim(PrimitiveType.Cylinder, "Lie Patch", course, new Vector3(0f, -0.048f, 0.6f), new Vector3(20f, 0.05f, 20f), mats["Grass"], false);
-            liePatch.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.23f, 0f), new Vector3(8f, 0.5f, 8f), mats["Grass"], false);
+            // Mixed reality ground: you stand in your room on the concrete tee, and the basket has a
+            // raised green 5 m across; everything else is passthrough. The island stays as an
+            // invisible collider so discs land where they would on the hole.
+            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.14f, 0f), new Vector3(5f, 0.3f, 5f), mats["Grass"], false);
             green.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             var terrain = holeGo.AddComponent<MixedRealityTerrain>();
             terrain.CourseRoot = course;
             terrain.IslandRenderer = island.GetComponent<Renderer>();
-            terrain.LiePatch = liePatch.transform;
+            terrain.LieRadius = 0f;
+            terrain.GreenRadius = 2.5f;
             terrain.Basket = basket;
             var pieces = new List<Transform>();
             foreach (Transform child in course)
-                if (child.name == "Tree" || child.name == "Tee Pad" || child.name.StartsWith("Marker ")) pieces.Add(child);
+                if (child.name == "Tree" || child.name.StartsWith("Marker ")) pieces.Add(child);
             terrain.Pieces = pieces.ToArray();
             hole.Terrain = terrain;
             var board = new GameObject("Scoreboard");
