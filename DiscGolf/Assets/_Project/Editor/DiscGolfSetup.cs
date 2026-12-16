@@ -233,15 +233,23 @@ namespace DiscGolf.EditorTools
 
             // Course island, tee and basket (always visible, also over passthrough)
             var course = new GameObject("Course").transform;
-            var island = Prim(PrimitiveType.Cylinder, "Island", course, new Vector3(0f, -0.05f, 14f), new Vector3(60f, 0.05f, 60f), mats["Grass"]);
+            var island = Prim(PrimitiveType.Cylinder, "Island", course, new Vector3(0f, -0.05f, 25f), new Vector3(220f, 0.05f, 220f), mats["Grass"]);
             Object.DestroyImmediate(island.GetComponent<Collider>());
             var islandCol = island.AddComponent<MeshCollider>();
             islandCol.sharedMesh = island.GetComponent<MeshFilter>().sharedMesh;
             Prim(PrimitiveType.Cube, "Tee Pad", course, new Vector3(0f, 0.005f, 0.6f), new Vector3(1.5f, 0.02f, 3f), mats["Concrete"]);
             var basket = BuildBasket(course, new Vector3(0f, 0f, 25f), mats);
-            BuildTree(course, new Vector3(-6f, 0f, 14f), 1.0f, mats, true);
-            BuildTree(course, new Vector3(7f, 0f, 30f), 1.2f, mats, true);
-            BuildTree(course, new Vector3(-9f, 0f, 36f), 0.9f, mats, true);
+            // Trees are obstacles to throw around, each on its own small patch of grass.
+            var courseTrees = new List<Transform>();
+            var treePatches = new List<Transform>();
+            foreach (var (tp, ts) in new[] { (new Vector3(-3f, 0f, 11f), 1.0f), (new Vector3(4f, 0f, 16f), 1.1f), (new Vector3(-5f, 0f, 30f), 0.9f), (new Vector3(5.5f, 0f, 33f), 1.2f), (new Vector3(1.5f, 0f, 7f), 0.8f), (new Vector3(-1.5f, 0f, 22f), 1.0f) })
+            {
+                var tree = BuildTree(course, tp, ts, mats, true);
+                var patch = Prim(PrimitiveType.Cylinder, "Tree Grass", tree, new Vector3(0f, -0.045f / ts, 0f), new Vector3(2f / ts, 0.05f / ts, 2f / ts), mats["Grass"], false);
+                patch.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                courseTrees.Add(tree);
+                treePatches.Add(patch.transform);
+            }
             for (int m = 10; m <= 40; m += 10)
                 Prim(PrimitiveType.Cube, $"Marker {m} m", course, new Vector3(-1.6f, 0.01f, m), new Vector3(0.6f, 0.02f, 0.12f), mats["Concrete"], false);
 
@@ -320,17 +328,25 @@ namespace DiscGolf.EditorTools
             // Mixed reality ground: you stand in your room on the concrete tee, and the basket has a
             // raised green 5 m across; everything else is passthrough. The island stays as an
             // invisible collider so discs land where they would on the hole.
-            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.14f, 0f), new Vector3(5f, 0.3f, 5f), mats["Grass"], false);
+            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.19f, 0f), new Vector3(10f, 0.4f, 10f), mats["Grass"], false);
             green.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             var terrain = holeGo.AddComponent<MixedRealityTerrain>();
             terrain.CourseRoot = course;
             terrain.IslandRenderer = island.GetComponent<Renderer>();
             terrain.LieRadius = 0f;
-            terrain.GreenRadius = 2.5f;
+            terrain.GreenRadius = 5f;
+            terrain.Green = green.transform;
+            terrain.TreePatches = treePatches.ToArray();
+            hole.Trees = courseTrees.ToArray();
+            hole.IslandRadius = 109f;
+            var menu = holeGo.AddComponent<HoleMenu>();
+            menu.Hole = hole;
+            menu.ButtonMaterial = mats["Button"];
+            menu.ButtonPressedMaterial = mats["ButtonPressed"];
             terrain.Basket = basket;
             var pieces = new List<Transform>();
             foreach (Transform child in course)
-                if (child.name == "Tree" || child.name.StartsWith("Marker ")) pieces.Add(child);
+                if (child.name.StartsWith("Marker ")) pieces.Add(child);
             terrain.Pieces = pieces.ToArray();
             hole.Terrain = terrain;
             var board = new GameObject("Scoreboard");
@@ -422,15 +438,16 @@ namespace DiscGolf.EditorTools
             return root;
         }
 
-        static void BuildTree(Transform parent, Vector3 pos, float scale, Dictionary<string, Material> mats, bool colliders)
+        static Transform BuildTree(Transform parent, Vector3 pos, float scale, Dictionary<string, Material> mats, bool colliders)
         {
             var root = new GameObject("Tree").transform;
             root.SetParent(parent, false);
             root.position = pos;
             root.localScale = Vector3.one * scale;
             Prim(PrimitiveType.Cylinder, "Trunk", root, new Vector3(0f, 1.2f, 0f), new Vector3(0.3f, 1.2f, 0.3f), mats["Trunk"], colliders);
-            Prim(PrimitiveType.Sphere, "Leaves", root, new Vector3(0f, 3.4f, 0f), new Vector3(2.4f, 3.2f, 2.4f), mats["Leaves"], false);
-            Prim(PrimitiveType.Sphere, "Leaves Top", root, new Vector3(0.2f, 4.7f, -0.1f), new Vector3(1.5f, 1.9f, 1.5f), mats["Leaves"], false);
+            Prim(PrimitiveType.Sphere, "Leaves", root, new Vector3(0f, 3.4f, 0f), new Vector3(2.4f, 3.2f, 2.4f), mats["Leaves"], colliders);
+            Prim(PrimitiveType.Sphere, "Leaves Top", root, new Vector3(0.2f, 4.7f, -0.1f), new Vector3(1.5f, 1.9f, 1.5f), mats["Leaves"], colliders);
+            return root;
         }
 
         static GameObject BuildDiscTemplate(Dictionary<string, Material> mats)
@@ -545,6 +562,8 @@ namespace DiscGolf.EditorTools
                 ["Aim"] = Mat("CaddieAim", unlit, new Color(1f, 0.95f, 0.6f), 0f),
                 ["HandLine"] = Mat("HandRim", Shader.Find("DiscGolf/HandRim"), new Color(0.95f, 0.97f, 1f), 0f),
                 ["HandPinch"] = Mat("HandRimSelect", Shader.Find("DiscGolf/HandRim"), new Color(1f, 0.85f, 0.2f), 0f),
+                ["Button"] = Mat("MenuButton", unlit, new Color(0.10f, 0.32f, 0.36f), 0f),
+                ["ButtonPressed"] = Mat("MenuButtonPressed", unlit, new Color(0.95f, 0.75f, 0.2f), 0f),
                 ["Reticle"] = Mat("CaddieReticle", unlit, new Color(1f, 1f, 1f), 0f),
             };
 

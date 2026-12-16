@@ -1,0 +1,161 @@
+using System;
+using System.Collections.Generic;
+using DiscGolf.Core;
+using UnityEngine;
+using UnityEngine.XR.Hands;
+
+namespace DiscGolf.Course
+{
+    /// <summary>
+    /// Hand-only controls (no controllers needed): poke buttons with an index fingertip.
+    /// - When a hole is complete, Replay and Next hole buttons appear in front of you.
+    /// - Turn your left palm toward your face for a small menu above it: Replay and Next hole.
+    /// Works with any OpenXR hand tracking (PICO and Quest).
+    /// </summary>
+    public class HoleMenu : MonoBehaviour
+    {
+        public HoleFlow Hole;
+        public Material ButtonMaterial;
+        public Material ButtonPressedMaterial;
+        [Tooltip("How directly the left palm must face your eyes to open the palm menu (0..1).")]
+        public float PalmFacing = 0.55f;
+
+        class Button
+        {
+            public Transform Root;
+            public Renderer Face;
+            public Vector3 Size;
+            public Action OnPress;
+            public bool FingerInside;
+            public float FlashUntil;
+        }
+
+        readonly List<Button> _buttons = new List<Button>();
+        Transform _completePanel, _palmMenu;
+        bool _completeShown;
+        float _cooldownUntil;
+        static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
+
+        void Start()
+        {
+            _completePanel = new GameObject("Hole Complete Buttons").transform;
+            _completePanel.SetParent(transform, false);
+            AddButton(_completePanel, "Replay", new Vector3(-0.11f, 0f, 0f), new Vector3(0.18f, 0.08f, 0.03f), () => Hole.Restart());
+            AddButton(_completePanel, "Next hole", new Vector3(0.11f, 0f, 0f), new Vector3(0.18f, 0.08f, 0.03f), () => Hole.NextHole());
+            _completePanel.gameObject.SetActive(false);
+
+            _palmMenu = new GameObject("Left Palm Menu").transform;
+            _palmMenu.SetParent(transform, false);
+            AddButton(_palmMenu, "Replay", new Vector3(0f, 0.045f, 0f), new Vector3(0.11f, 0.04f, 0.02f), () => Hole.Restart());
+            AddButton(_palmMenu, "Next hole", new Vector3(0f, -0.005f, 0f), new Vector3(0.11f, 0.04f, 0.02f), () => Hole.NextHole());
+            _palmMenu.gameObject.SetActive(false);
+        }
+
+        void AddButton(Transform parent, string label, Vector3 localPos, Vector3 size, Action onPress)
+        {
+            var root = new GameObject("Button " + label).transform;
+            root.SetParent(parent, false);
+            root.localPosition = localPos;
+            var face = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            face.name = "Face";
+            Destroy(face.GetComponent<Collider>());
+            face.transform.SetParent(root, false);
+            face.transform.localScale = size;
+            var r = face.GetComponent<Renderer>();
+            r.sharedMaterial = ButtonMaterial;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            var text = new GameObject("Label");
+            text.transform.SetParent(root, false);
+            text.transform.localPosition = new Vector3(0f, 0f, -size.z * 0.5f - 0.002f);
+            var tm = text.AddComponent<TextMesh>();
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            tm.font = font;
+            text.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            tm.text = label;
+            tm.fontSize = 64;
+            tm.characterSize = size.y * 0.06f;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = Color.white;
+
+            _buttons.Add(new Button { Root = root, Face = r, Size = size, OnPress = onPress });
+        }
+
+        XRHandSubsystem Subsystem()
+        {
+            SubsystemManager.GetSubsystems(s_Subsystems);
+            foreach (var s in s_Subsystems) if (s.running) return s;
+            return null;
+        }
+
+        void LateUpdate()
+        {
+            var rig = XRRig.Instance;
+            if (rig == null || Hole == null) return;
+            var s = Subsystem();
+
+            // Complete panel: placed once in front of you when the hole ends.
+            if (Hole.Complete && !_completeShown)
+            {
+                Vector3 fwd = rig.BodyForward;
+                Vector3 pos = rig.HeadPosition + fwd * 0.45f + Vector3.down * 0.3f;
+                _completePanel.SetPositionAndRotation(pos, Quaternion.LookRotation(pos - rig.HeadPosition, Vector3.up));
+                _completePanel.gameObject.SetActive(true);
+                _completeShown = true;
+            }
+            else if (!Hole.Complete && _completeShown)
+            {
+                _completePanel.gameObject.SetActive(false);
+                _completeShown = false;
+            }
+
+            // Palm menu: above the left palm while it faces your eyes.
+            bool palmUp = false;
+            if (s != null && s.leftHand.isTracked && s.leftHand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palmLocal))
+            {
+                var palm = rig.ToWorld(palmLocal);
+                Vector3 normal = palm.rotation * Vector3.down; // OpenXR: the palm faces -Y
+                Vector3 toHead = (rig.HeadPosition - palm.position).normalized;
+                palmUp = Vector3.Dot(normal, toHead) > PalmFacing;
+                if (palmUp)
+                {
+                    Vector3 pos = palm.position + Vector3.up * 0.09f + normal * 0.03f;
+                    _palmMenu.SetPositionAndRotation(pos, Quaternion.LookRotation(pos - rig.HeadPosition, Vector3.up));
+                }
+            }
+            if (_palmMenu.gameObject.activeSelf != palmUp) _palmMenu.gameObject.SetActive(palmUp);
+
+            // Pokes: either index fingertip (the right one for the palm menu, as the left hand holds it).
+            var tips = new List<Vector3>(2);
+            if (s != null)
+            {
+                if (s.rightHand.isTracked && s.rightHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var rt)) tips.Add(rig.ToWorld(rt).position);
+                if (s.leftHand.isTracked && !palmUp && s.leftHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var lt)) tips.Add(rig.ToWorld(lt).position);
+            }
+
+            foreach (var b in _buttons)
+            {
+                bool active = b.Root.gameObject.activeInHierarchy;
+                bool inside = false;
+                if (active)
+                    foreach (var tip in tips)
+                    {
+                        Vector3 p = b.Root.InverseTransformPoint(tip);
+                        if (Mathf.Abs(p.x) <= b.Size.x * 0.5f && Mathf.Abs(p.y) <= b.Size.y * 0.5f && Mathf.Abs(p.z) <= b.Size.z * 0.5f + 0.015f)
+                        { inside = true; break; }
+                    }
+                if (inside && !b.FingerInside && Time.time > _cooldownUntil)
+                {
+                    _cooldownUntil = Time.time + 0.8f;
+                    b.FlashUntil = Time.time + 0.25f;
+                    Debug.Log($"[DISX] Button pressed: {b.Root.name}");
+                    b.OnPress?.Invoke();
+                }
+                b.FingerInside = inside;
+                var mat = Time.time < b.FlashUntil && ButtonPressedMaterial != null ? ButtonPressedMaterial : ButtonMaterial;
+                if (b.Face.sharedMaterial != mat) b.Face.sharedMaterial = mat;
+            }
+        }
+    }
+}

@@ -6,8 +6,9 @@ namespace DiscGolf.Course
     /// Mixed reality look: only a little course exists in your room. You start on the concrete tee,
     /// and the basket stands on its own raised green (5 m across); everything else is your room
     /// through passthrough. An optional patch can sit under the current lie (LieRadius > 0). The full course ground is still there as an invisible
-    /// collider, so a disc lands where it would on the real hole. Trees and other course pieces only
-    /// appear (and only block discs) while they are on the lie patch or the basket green.
+    /// collider, so a disc lands where it would on the real hole. Trees are always there as
+    /// obstacles, each on its own small grass patch unless it stands on the green; other pieces
+    /// (distance markers) only show on the lie patch or the green.
     /// </summary>
     public class MixedRealityTerrain : MonoBehaviour
     {
@@ -17,7 +18,11 @@ namespace DiscGolf.Course
         public Transform LiePatch;
         public float LieRadius = 10f;
         public Transform Basket;
-        public float GreenRadius = 4f;
+        public float GreenRadius = 5f;
+        [Tooltip("The raised green under the basket (moves with the basket on a new hole).")]
+        public Transform Green;
+        [Tooltip("Small grass patches under trees; hidden when the tree stands on the green.")]
+        public Transform[] TreePatches;
         [Tooltip("Course pieces (trees, tee pad) that only show near the lie or the green.")]
         public Transform[] Pieces;
 
@@ -41,6 +46,13 @@ namespace DiscGolf.Course
 
         void Refresh()
         {
+            if (TreePatches != null)
+                foreach (var patch in TreePatches)
+                {
+                    if (patch == null) continue;
+                    bool show = !Near(patch.position, Basket, GreenRadius);
+                    if (patch.gameObject.activeSelf != show) patch.gameObject.SetActive(show);
+                }
             if (Pieces == null) return;
             foreach (var piece in Pieces)
             {

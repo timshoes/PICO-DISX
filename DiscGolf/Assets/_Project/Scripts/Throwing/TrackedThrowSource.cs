@@ -50,13 +50,16 @@ namespace DiscGolf.Throwing
         int _openFrames;
         Pose _flyFrom;
         float _flyT = 1f;
+        float _targetTime;
         float _lostTime;
         Pose _lastPalm;
         Vector3 _lastPalmNormal;
         Vector3 _lastGrabPoint;
 
         public override bool IsBusy => Held != null;
-        public override DiscFlight HeldDisc => Held;
+        public override DiscFlight HeldDisc => Held != null ? Held : HoveringDisc;
+        /// <summary>A disc called from the ground, waiting at the hand for a pinch.</summary>
+        public DiscFlight HoveringDisc { get; private set; }
         /// <summary>The hand is reaching toward the disc on the ground (pinch now to fly it in).</summary>
         public bool TargetingLieDisc { get; private set; }
         public float Grip { get; private set; }
@@ -124,20 +127,21 @@ namespace DiscGolf.Throwing
 
             if (Held == null)
             {
-                TargetingLieDisc = Hub.LieDisc != null && PointingAt(grabPoint, Hub.LieDisc.transform.position);
+                TargetingLieDisc = Hub.LieDisc != null && !Hub.ThrowsLocked && PointingAt(grabPoint, Hub.LieDisc.transform.position);
+                _targetTime = TargetingLieDisc ? _targetTime + Time.deltaTime : 0f;
+                // Reaching toward the disc on the ground calls it: it flies up and waits at your hand.
+                if (HoveringDisc == null && _targetTime > 0.15f) StartHover();
+                if (HoveringDisc != null)
+                {
+                    var at = FlyPose(HoldPose(palm, palmNormal));
+                    HoveringDisc.transform.SetPositionAndRotation(at.position, at.rotation);
+                }
                 if (_gripLatched && !wasLatched && !Hub.ThrowsLocked) TryGrab(grabPoint);
                 return;
             }
 
             // Holding: the disc follows the hand, and the window records the grab point.
-            var hold = HoldPose(palm, palmNormal);
-            if (_flyT < 1f)
-            {
-                // Flying from the ground to the hand.
-                _flyT = Mathf.Min(1f, _flyT + Time.deltaTime / Mathf.Max(FlyToHandSeconds, 0.01f));
-                float e = _flyT * _flyT * (3f - 2f * _flyT);
-                hold = new Pose(Vector3.Lerp(_flyFrom.position, hold.position, e), Quaternion.Slerp(_flyFrom.rotation, hold.rotation, e));
-            }
+            var hold = FlyPose(HoldPose(palm, palmNormal));
             Held.transform.SetPositionAndRotation(hold.position, hold.rotation);
             _window.Add(now, grabPoint);
 
@@ -181,8 +185,46 @@ namespace DiscGolf.Throwing
             return Vector3.Angle(grabPoint - head, toTarget) < FlyToHandAngle;
         }
 
+        /// <summary>While the disc flies from the ground, blend from where it lay to the hand.</summary>
+        Pose FlyPose(Pose hold)
+        {
+            if (_flyT >= 1f) return hold;
+            _flyT = Mathf.Min(1f, _flyT + Time.deltaTime / Mathf.Max(FlyToHandSeconds, 0.01f));
+            float e = _flyT * _flyT * (3f - 2f * _flyT);
+            return new Pose(Vector3.Lerp(_flyFrom.position, hold.position, e), Quaternion.Slerp(_flyFrom.rotation, hold.rotation, e));
+        }
+
+        void StartHover()
+        {
+            var lie = Hub.LieDisc;
+            if (lie == null) return;
+            Hub.PickUpLieDisc();
+            HoveringDisc = lie;
+            _flyFrom = new Pose(lie.transform.position, lie.transform.rotation);
+            _flyT = 0f;
+            Debug.Log($"[DISX] {Mode}: {lie.Spec.Name} flies to the hand");
+        }
+
         void TryGrab(Vector3 grabPoint)
         {
+            // A disc waiting at the hand: pinch to hold it (unless the hand is in the bag).
+            if (HoveringDisc != null)
+            {
+                if (Hub.Bag != null && Hub.Bag.TryTake(grabPoint, out var fromBag))
+                {
+                    Destroy(HoveringDisc.gameObject);
+                    HoveringDisc = null;
+                    Held = fromBag;
+                    _flyT = 1f;
+                }
+                else
+                {
+                    Held = HoveringDisc;
+                    HoveringDisc = null;
+                }
+                _window.Clear();
+                return;
+            }
             // A hand in the bag takes from the bag (and the disc on the ground goes back in).
             if (Hub.Bag != null && Hub.Bag.TryTake(grabPoint, out var disc))
             {
@@ -235,8 +277,15 @@ namespace DiscGolf.Throwing
             Hub.Submit(release, disc);
         }
 
+        public override void ClearHand()
+        {
+            if (HoveringDisc != null) Destroy(HoveringDisc.gameObject);
+            HoveringDisc = null;
+        }
+
         void DropHeld(string why)
         {
+            ClearHand();
             if (Held == null) return;
             Debug.Log($"[DISX] {Mode}: {why}, disc returned to the bag");
             Destroy(Held.gameObject);

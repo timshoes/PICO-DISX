@@ -204,6 +204,7 @@ namespace DiscGolf.Throwing
         /// <summary>Clear every disc on the course, for a new hole.</summary>
         public void ClearDiscs()
         {
+            if (Sources != null) foreach (var s in Sources) if (s != null) s.ClearHand();
             ReturnLieDiscToBag();
             foreach (var d in _basketDiscs) if (d != null) Destroy(d.gameObject);
             foreach (var d in _onCourse) if (d != null) Destroy(d.gameObject);
@@ -225,6 +226,8 @@ namespace DiscGolf.Throwing
         public virtual bool IsBusy => false;
         /// <summary>The disc in this source's hand, if any.</summary>
         public virtual DiscFlight HeldDisc => null;
+        /// <summary>A new hole started: drop anything waiting at the hand.</summary>
+        public virtual void ClearHand() { }
         public bool IsActiveSource { get; private set; }
         /// <summary>One line for the diagnostics panel.</summary>
         public abstract string Status { get; }

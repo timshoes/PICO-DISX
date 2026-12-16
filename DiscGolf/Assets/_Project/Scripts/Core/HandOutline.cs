@@ -57,18 +57,37 @@ namespace DiscGolf.Core
             var s = Subsystem();
             bool leftOn = s != null && s.leftHand.isTracked;
             bool rightOn = s != null && s.rightHand.isTracked;
-            Show(_left, leftOn, Selecting(false));
-            Show(_right, rightOn, Selecting(true));
+            Show(_left, leftOn, MaterialFor(false));
+            Show(_right, rightOn, MaterialFor(true));
             if (LeftMarker != null) LeftMarker.SetActive(!leftOn);
             if (RightMarker != null) RightMarker.SetActive(!rightOn);
         }
 
         bool Selecting(bool isRight) =>
-            Hands != null && Hands.RightHanded == isRight && !Hands.IsBusy && (Hands.Grip >= Hands.GrabThreshold || Hands.TargetingLieDisc);
+            Hands != null && Hands.RightHanded == isRight && !Hands.IsBusy && Hands.Grip >= Hands.GrabThreshold;
 
-        void Show(Renderer[] rs, bool on, bool selecting)
+        Material _discColour;
+
+        /// <summary>
+        /// White normally; yellow while pinching to pick from the bag; the disc's own colour while
+        /// reaching for (or calling) the disc on the ground.
+        /// </summary>
+        Material MaterialFor(bool isRight)
         {
-            var mat = selecting && SelectMaterial != null ? SelectMaterial : HandMaterial;
+            if (Hands == null || Hands.RightHanded != isRight || Hands.IsBusy) return HandMaterial;
+            var called = Hands.HoveringDisc != null ? Hands.HoveringDisc
+                : (Hands.TargetingLieDisc && Hands.Hub != null ? Hands.Hub.LieDisc : null);
+            if (called != null && called.Spec != null)
+            {
+                if (_discColour == null) _discColour = new Material(SelectMaterial != null ? SelectMaterial : HandMaterial);
+                _discColour.SetColor("_BaseColor", called.Spec.Color);
+                return _discColour;
+            }
+            return Selecting(isRight) && SelectMaterial != null ? SelectMaterial : HandMaterial;
+        }
+
+        void Show(Renderer[] rs, bool on, Material mat)
+        {
             foreach (var r in rs)
             {
                 if (r.enabled != on) r.enabled = on;
