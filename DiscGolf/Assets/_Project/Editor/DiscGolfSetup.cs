@@ -117,7 +117,7 @@ namespace DiscGolf.EditorTools
             {
                 string n = f.GetType().Name;
                 if (n == "BodyTrackingFeature" || n == "FacialSimulationFeature" || n == "LayerSecureContentFeature" ||
-                    n == "PICOSpatialMesh" || n == "PICOSceneCapture" || n == "PICOSpatialAnchor")
+                    n == "PICOSpatialMesh" || n == "PICOSpatialAnchor")
                     Enable(f, false);
             }
 
@@ -133,6 +133,9 @@ namespace DiscGolf.EditorTools
             if (metaSession == null || metaCamera == null) Debug.LogWarning("[DISX] Meta OpenXR passthrough features not found in the OpenXR settings");
             Enable(metaSession, !pico);
             Enable(metaCamera, !pico);
+            // The room from Space Setup: walls, floor, ceiling (planes) and furniture (bounding boxes).
+            Enable(settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARPlaneFeature>(), !pico);
+            Enable(settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARBoundingBoxFeature>(), !pico);
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             Debug.Log($"[DISX] OpenXR Android features for {target}: " +
@@ -211,7 +214,7 @@ namespace DiscGolf.EditorTools
             camGo.transform.SetParent(offset.transform, false);
             var cam = camGo.AddComponent<Camera>();
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 600f;
+            cam.farClipPlane = 2500f;
             cam.clearFlags = CameraClearFlags.Skybox;
             camGo.AddComponent<AudioListener>();
             var hmd = camGo.AddComponent<TrackedPoseDriver>();
@@ -233,50 +236,32 @@ namespace DiscGolf.EditorTools
 
             // Course island, tee and basket (always visible, also over passthrough)
             var course = new GameObject("Course").transform;
-            var island = Prim(PrimitiveType.Cylinder, "Island", course, new Vector3(0f, -0.05f, 25f), new Vector3(220f, 0.05f, 220f), mats["Grass"]);
-            Object.DestroyImmediate(island.GetComponent<Collider>());
-            var islandCol = island.AddComponent<MeshCollider>();
-            islandCol.sharedMesh = island.GetComponent<MeshFilter>().sharedMesh;
+            // The valley: ground, river, sandstone arch, forest and boulders (placeholder art).
+            LandscapeBuilder.EnsureAssets();
+            var island = new GameObject("World");
+            island.transform.SetParent(course, false);
+            var worldGo = new GameObject("World Generator");
+            var world = worldGo.AddComponent<DiscGolf.World.WorldGenerator>();
+            world.Parent = island.transform;
+            world.LandscapeMaterial = LandscapeBuilder.LandscapeMat;
+            world.WaterMaterial = LandscapeBuilder.WaterMat;
+            world.WaterfallMaterial = LandscapeBuilder.WaterfallMat;
+            world.RainbowMaterial = LandscapeBuilder.RainbowMat;
+            world.MistMaterial = LandscapeBuilder.MistMat;
             Prim(PrimitiveType.Cube, "Tee Pad", course, new Vector3(0f, 0.005f, 0.6f), new Vector3(1.5f, 0.02f, 3f), mats["Concrete"]);
             var basket = BuildBasket(course, new Vector3(0f, 0f, 25f), mats);
-            // Trees are obstacles to throw around, each on its own small patch of grass.
+            // Pines are obstacles to throw around.
             var courseTrees = new List<Transform>();
-            var treePatches = new List<Transform>();
             foreach (var (tp, ts) in new[] { (new Vector3(-3f, 0f, 11f), 1.0f), (new Vector3(4f, 0f, 16f), 1.1f), (new Vector3(-5f, 0f, 30f), 0.9f), (new Vector3(5.5f, 0f, 33f), 1.2f), (new Vector3(1.5f, 0f, 7f), 0.8f), (new Vector3(-1.5f, 0f, 22f), 1.0f) })
-            {
-                var tree = BuildTree(course, tp, ts, mats, true);
-                var patch = Prim(PrimitiveType.Cylinder, "Tree Grass", tree, new Vector3(0f, -0.045f / ts, 0f), new Vector3(2f / ts, 0.05f / ts, 2f / ts), mats["Grass"], false);
-                patch.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-                courseTrees.Add(tree);
-                treePatches.Add(patch.transform);
-            }
-            for (int m = 10; m <= 40; m += 10)
-                Prim(PrimitiveType.Cube, $"Marker {m} m", course, new Vector3(-1.6f, 0.01f, m), new Vector3(0.6f, 0.02f, 0.12f), mats["Concrete"], false);
+                courseTrees.Add(LandscapeBuilder.PineObstacle(course, tp, ts));
 
-            // Invisible floor that catches discs leaving the island in either mode
+            // Safety floor far below, for a disc that slips through the ground.
             var catcher = new GameObject("Floor Catcher");
-            catcher.transform.position = new Vector3(0f, -0.07f, 0f);
-            catcher.AddComponent<BoxCollider>().size = new Vector3(600f, 0.1f, 600f);
+            catcher.transform.position = new Vector3(0f, -40f, 0f);
+            catcher.AddComponent<BoxCollider>().size = new Vector3(3000f, 0.1f, 3000f);
 
-            // Styled backdrop (hidden when passthrough is on)
+            // The valley is the backdrop now; this stays empty for PassthroughBackdrop.
             var backdrop = new GameObject("Backdrop").transform;
-            Prim(PrimitiveType.Cylinder, "Far Ground", backdrop, new Vector3(0f, -0.12f, 0f), new Vector3(520f, 0.05f, 520f), mats["GrassFar"], false);
-            var rnd = new System.Random(7);
-            for (int i = 0; i < 16; i++)
-            {
-                float a = i / 16f * Mathf.PI * 2f + (float)rnd.NextDouble() * 0.3f;
-                float r = 160f + (float)rnd.NextDouble() * 70f;
-                float w = 60f + (float)rnd.NextDouble() * 50f;
-                float h = 14f + (float)rnd.NextDouble() * 22f;
-                Prim(PrimitiveType.Sphere, "Hill " + i, backdrop, new Vector3(Mathf.Sin(a) * r, -6f, Mathf.Cos(a) * r),
-                    new Vector3(w, h, w * 0.8f), i % 2 == 0 ? mats["Hill"] : mats["HillFar"], false);
-            }
-            for (int i = 0; i < 46; i++)
-            {
-                float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
-                float r = 48f + (float)rnd.NextDouble() * 70f;
-                BuildTree(backdrop, new Vector3(Mathf.Sin(a) * r, 0f, Mathf.Cos(a) * r), 0.9f + (float)rnd.NextDouble() * 0.9f, mats, false);
-            }
 
             // Disc template (inactive; the bag clones it)
             var template = BuildDiscTemplate(mats);
@@ -325,30 +310,12 @@ namespace DiscGolf.EditorTools
             hole.Island = island.transform;
             hole.Catch = basket.GetComponent<BasketCatch>();
 
-            // Mixed reality ground: you stand in your room on the concrete tee, and the basket has a
-            // raised green 5 m across; everything else is passthrough. The island stays as an
-            // invisible collider so discs land where they would on the hole.
-            var green = Prim(PrimitiveType.Sphere, "Basket Green", course, basket.localPosition + new Vector3(0f, -0.19f, 0f), new Vector3(10f, 0.4f, 10f), mats["Grass"], false);
-            green.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            var terrain = holeGo.AddComponent<MixedRealityTerrain>();
-            terrain.CourseRoot = course;
-            terrain.IslandRenderer = island.GetComponent<Renderer>();
-            terrain.LieRadius = 0f;
-            terrain.GreenRadius = 5f;
-            terrain.Green = green.transform;
-            terrain.TreePatches = treePatches.ToArray();
             hole.Trees = courseTrees.ToArray();
-            hole.IslandRadius = 109f;
+            hole.IslandRadius = 300f;
             var menu = holeGo.AddComponent<HoleMenu>();
             menu.Hole = hole;
             menu.ButtonMaterial = mats["Button"];
             menu.ButtonPressedMaterial = mats["ButtonPressed"];
-            terrain.Basket = basket;
-            var pieces = new List<Transform>();
-            foreach (Transform child in course)
-                if (child.name.StartsWith("Marker ")) pieces.Add(child);
-            terrain.Pieces = pieces.ToArray();
-            hole.Terrain = terrain;
             var board = new GameObject("Scoreboard");
             board.transform.SetParent(basket, false);
             board.transform.localPosition = new Vector3(0f, 2.3f, 0f);
@@ -370,6 +337,33 @@ namespace DiscGolf.EditorTools
             pb.TargetCamera = cam;
             pb.BackdropRoot = backdrop.gameObject;
             pb.SkyboxMaterial = mats["Sky"];
+            // Arrival: find the room, choose a direction, open the room onto the valley.
+            var sky = LandscapeBuilder.BuildSky();
+            sky.AddComponent<FollowHead>();
+            var roomGo = new GameObject("Room");
+            var scanner = roomGo.AddComponent<RoomScanner>();
+            scanner.Passthrough = pb;
+            var portal = roomGo.AddComponent<RoomPortal>();
+            portal.PortalMaterial = Mat("RoomPortal", Shader.Find("DiscGolf/RoomPortal"), new Color(0.86f, 0.84f, 0.80f), 0f);
+            var arrival = roomGo.AddComponent<ArrivalFlow>();
+            arrival.Scanner = scanner;
+            arrival.Portal = portal;
+            arrival.Hole = hole;
+            arrival.CourseRoot = course.gameObject;
+            arrival.Sky = sky;
+            arrival.World = world;
+            var promptGo = new GameObject("Arrival Prompt");
+            promptGo.transform.position = new Vector3(0f, 1.45f, 1.3f);
+            var prompt = promptGo.AddComponent<TextMesh>();
+            prompt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            prompt.fontSize = 64;
+            prompt.characterSize = 0.012f;
+            prompt.anchor = TextAnchor.MiddleCenter;
+            prompt.alignment = TextAlignment.Center;
+            prompt.color = Color.white;
+            promptGo.GetComponent<MeshRenderer>().sharedMaterial = prompt.font.material;
+            arrival.Prompt = prompt;
+
             var diag = diagGo.AddComponent<EmulatorDiagnostics>();
             diag.Backdrop = pb;
             diag.Hands = hands;

@@ -103,8 +103,16 @@ namespace DiscGolf.Course
             _restart?.Dispose();
         }
 
+        /// <summary>The direction the player chose to play toward; null = wherever they face.</summary>
+        public static Vector3? PlayForward;
+        [Tooltip("Set by ArrivalFlow: the hole starts once the room has opened, not at launch.")]
+        public bool WaitForArrival;
+
+        Vector3 Forward => PlayForward ?? Rig.BodyForward;
+
         System.Collections.IEnumerator Start()
         {
+            if (WaitForArrival) yield break;
             // Wait for the headset pose, so the hole can be laid out in front of where you look.
             float until = Time.time + 1.0f;
             while (Time.time < until && (Rig == null || Rig.Head == null || Rig.HeadPosition.y < 0.5f)) yield return null;
@@ -217,11 +225,11 @@ namespace DiscGolf.Course
         {
             Vector3 player = Rig.HeadPosition; player.y = CourseRoot.position.y;
             Vector3 toBasket = Vector3.ProjectOnPlane(Basket.position - spot, Vector3.up);
-            float yaw = toBasket.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(toBasket, Rig.BodyForward, Vector3.up) : 0f;
+            float yaw = toBasket.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(toBasket, Forward, Vector3.up) : 0f;
             Quaternion turn = Quaternion.AngleAxis(yaw, Vector3.up);
             Vector3 rotatedPos = spot + turn * (CourseRoot.position - spot);
             Vector3 spotFlat = new Vector3(spot.x, CourseRoot.position.y, spot.z);
-            pos = rotatedPos + (player + Rig.BodyForward * ahead - spotFlat);
+            pos = rotatedPos + (player + Forward * ahead - spotFlat);
             rot = turn * CourseRoot.rotation;
         }
 
