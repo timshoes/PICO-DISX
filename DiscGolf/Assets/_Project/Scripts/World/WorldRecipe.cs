@@ -17,7 +17,7 @@ namespace DiscGolf.World
 
         [Header("Valley")]
         [Tooltip("Distance from the middle of the valley to the foot of each granite wall, m.")]
-        public float ValleyHalfWidth = 240f;
+        public float ValleyHalfWidth = 300f;
         [Tooltip("Typical height of the valley walls, m.")]
         public float WallHeight = 380f;
         [Tooltip("Where the valley is closed by a dome at the far end, m.")]
@@ -64,7 +64,7 @@ namespace DiscGolf.World
             var r = new System.Random(seed);
             float F(float a, float b) => a + (float)r.NextDouble() * (b - a);
             var w = new WorldRecipe { Seed = seed };
-            w.ValleyHalfWidth = F(200f, 300f);
+            w.ValleyHalfWidth = F(260f, 380f);
             w.WallHeight = F(300f, 460f);
             w.ValleyLength = F(560f, 720f);
             w.Rolling = F(4f, 11f);

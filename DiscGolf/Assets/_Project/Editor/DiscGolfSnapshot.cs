@@ -24,7 +24,7 @@ namespace DiscGolf.EditorTools
 
             var camGo = new GameObject("Snapshot Camera");
             var cam = camGo.AddComponent<Camera>();
-            cam.nearClipPlane = 0.05f; cam.farClipPlane = 2500f; cam.fieldOfView = 75f;
+            cam.nearClipPlane = 0.05f; cam.farClipPlane = 3500f; cam.fieldOfView = 75f;
             cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Color.black;
             var sky = GameObject.Find("Sky Dome");
             var world = Object.FindAnyObjectByType<DiscGolf.World.WorldGenerator>();
@@ -50,6 +50,13 @@ namespace DiscGolf.EditorTools
                 Debug.Log("[DISX] Snapshot " + name);
             }
 
+            var feats = Object.FindAnyObjectByType<DiscGolf.World.LaneFeatures>();
+            var courseT = GameObject.Find("Course")?.transform;
+            var basketT = GameObject.Find("Basket")?.transform;
+            if (basketT != null) basketT.localPosition = new Vector3(3f, basketT.localPosition.y, 42f);
+            if (feats != null && courseT != null) feats.Layout(courseT, Vector3.zero, new Vector3(3f, 0f, 42f), seed * 13 + 5);
+            Shot("lane-from-tee", new Vector3(0f, 1.6f, -1.5f), new Vector3(4f, 3f, 0f));
+            Shot("lane-above", new Vector3(-14f, 16f, -12f), new Vector3(32f, 28f, 0f));
             Shot("valley-from-tee", new Vector3(0f, 1.6f, -1.5f), new Vector3(2f, 0f, 0f));
             Shot("valley-left", new Vector3(0f, 1.6f, -1.5f), new Vector3(0f, -45f, 0f));
             Shot("valley-right", new Vector3(0f, 1.6f, -1.5f), new Vector3(0f, 50f, 0f));

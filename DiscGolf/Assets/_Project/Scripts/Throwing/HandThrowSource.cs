@@ -28,6 +28,9 @@ namespace DiscGolf.Throwing
         public float HoldForward = 0.02f;
 
         Vector3 _cachedPinch;
+        Quaternion _smoothRot = Quaternion.identity;
+        float _smoothTime = -1f;
+        int _smoothFrame = -1;
         float _cachedPinchDistance = 1f;
 
         static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
@@ -115,7 +118,14 @@ namespace DiscGolf.Throwing
             Quaternion rot = palm.rotation * Quaternion.Euler(0f, 0f, roll);
             Vector3 fingers = palm.rotation * Vector3.forward;
             Vector3 centre = _cachedPinch + palmNormal * HoldReach + fingers * HoldForward;
-            return new Pose(centre, rot);
+            // Hand tracking jitters: smooth the disc's tilt a little so it sits steady in the hand.
+            if (_smoothFrame != Time.frameCount)
+            {
+                _smoothFrame = Time.frameCount;
+                _smoothRot = Time.time - _smoothTime > 0.2f ? rot : Quaternion.Slerp(_smoothRot, rot, 1f - Mathf.Exp(-Time.deltaTime * 22f));
+                _smoothTime = Time.time;
+            }
+            return new Pose(centre, _smoothRot);
         }
 
         protected override bool TryGetPalm(out Pose palm, out Vector3 palmNormal)

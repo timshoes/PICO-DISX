@@ -18,6 +18,7 @@ namespace DiscGolf.Flight
 
         const float AirDensity = 1.23f;
         const float Area = 0.0346f;      // 21 cm disc
+        const float Radius = 0.105f;
         const float CL0 = 0.10f, CLa = 1.4f;
         const float CD0 = 0.08f, CDa = 2.72f, Alpha0 = -4f * Mathf.Deg2Rad;
 
@@ -50,6 +51,9 @@ namespace DiscGolf.Flight
             _rb.useGravity = false;
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            // A rolling disc turns about 50 rad/s at 5 m/s; the default cap of 7 rad/s made rollers
+            // skid and spin in place instead of rolling.
+            _rb.maxAngularVelocity = 120f;
             SetHeld();
         }
 
@@ -193,9 +197,19 @@ namespace DiscGolf.Flight
             if (Current != State.Flying) return;
             Current = State.Rolling;
             _rb.freezeRotation = false;
-            _rb.angularVelocity = transform.up * (_spinRps * Mathf.PI * 2f * -0.2f);
-            _rb.linearDamping = 0.6f;
-            _rb.angularDamping = 1.5f;
+            // How much the disc stands on its edge: 0 = flat, 1 = upright.
+            Vector3 n = transform.up;
+            float edge = 1f - Mathf.Abs(Vector3.Dot(n, Vector3.up));
+            // On its edge it rolls: turn it about its own axis at the speed that matches its travel
+            // (no slipping), in the direction it is moving. Flat, it keeps a little of its spin.
+            Vector3 v = _rb.linearVelocity;
+            Vector3 rollW = Vector3.Cross(Vector3.up, v) / Radius;
+            float roll = Vector3.Dot(rollW, n) * Mathf.Clamp01((edge - 0.25f) * 2f);
+            float spin = _spinRps * Mathf.PI * 2f * -0.2f * (1f - edge);
+            _rb.angularVelocity = n * (roll + spin);
+            _rb.linearDamping = Mathf.Lerp(0.6f, 0.08f, edge);
+            _rb.angularDamping = Mathf.Lerp(1.5f, 0.15f, edge);
+            if (edge > 0.5f) Debug.Log($"[DISX] Disc landed on its edge ({edge:0.00}), rolling at {v.magnitude:0.0} m/s");
         }
     }
 }

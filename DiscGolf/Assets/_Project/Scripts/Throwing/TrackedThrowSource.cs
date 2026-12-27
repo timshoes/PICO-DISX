@@ -25,7 +25,11 @@ namespace DiscGolf.Throwing
         [Tooltip("A swing at least this fast (m/s) throws when tracking drops or the arm brakes, even if the grip still reads closed.")]
         public float AutoReleaseSpeed = 5f;
         [Tooltip("Follow-through: release when the hand slows below this fraction of the swing's peak.")]
-        [Range(0.1f, 0.9f)] public float FollowThroughFraction = 0.4f;
+        [Range(0.1f, 0.9f)] public float FollowThroughFraction = 0.6f;
+        [Tooltip("During a fast forward swing, a grip below this already counts as letting go (0 = off).")]
+        [Range(0f, 1f)] public float EarlyReleaseGrip = 0.85f;
+        [Tooltip("How fast (m/s) the swing must be for the early release.")]
+        public float EarlyReleaseSpeed = 3f;
 
         [Header("How the disc sits in the hand")]
         public Vector3 HoldPositionOffset = new Vector3(0f, -0.03f, 0.06f);
@@ -147,6 +151,15 @@ namespace DiscGolf.Throwing
 
             if (!_gripLatched) { Release(now, "grip opened"); return; }
 
+            // Letting go mid-swing: in a real throw the fingers open while the arm is still fast. As soon
+            // as the grip starts to open during a fast forward swing, that is the release; no waiting
+            // for a fully open, clearly seen hand (that made the disc feel stuck to the hand).
+            if (EarlyReleaseGrip > 0f && Grip < EarlyReleaseGrip)
+            {
+                float fast = _window.PeakSpeed(now, 0.12f, Hub.WobbleClampSpeed, out double fastTime);
+                if (fast >= EarlyReleaseSpeed && MovingForward(fastTime)) { Release(now, "grip opening mid-swing"); return; }
+            }
+
             // Follow-through: a fast swing that has clearly braked has already let go in real life.
             float swingPeak = _window.PeakSpeed(now, 0.3f, Hub.WobbleClampSpeed, out double swingPeakTime);
             if (swingPeak >= AutoReleaseSpeed && now - swingPeakTime > 0.03 && MovingForward(swingPeakTime))
@@ -254,6 +267,18 @@ namespace DiscGolf.Throwing
             _gripLatched = false;
             LastReleaseReason = reason;
             bool ok = _window.TryEstimate(at, VelocityWindowSeconds, Hub.WobbleClampSpeed, out var v, out _);
+            // People let go as the arm starts to slow, a moment after its fastest point. Opening the
+            // grip (a button or a pinch) lags that, so the throw carries the speed of the fastest
+            // forward moment just before the release, not the slower speed at the instant it opened.
+            if (ok && (reason == "grip opened" || reason == "grip opening mid-swing"))
+            {
+                float peak = _window.PeakSpeed(at, 0.22f, Hub.WobbleClampSpeed, out double peakTime);
+                if (peak > 1.5f && MovingForward(peakTime) && _window.TryEstimate(peakTime, VelocityWindowSeconds, Hub.WobbleClampSpeed, out var vp, out _) && vp.magnitude > v.magnitude)
+                {
+                    Debug.Log($"[DISX] {Mode}: release speed {v.magnitude:0.0} m/s, using the swing's peak {vp.magnitude:0.0} m/s");
+                    v = vp;
+                }
+            }
             float travel = _window.PathLength(at, 0.4f);
             Vector3 bodyFwd = Rig != null ? Rig.BodyForward : Vector3.forward;
             var type = ThrowMath.Classify(v, _lastPalmNormal, travel, bodyFwd, RightHanded);

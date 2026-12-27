@@ -63,6 +63,58 @@ namespace DiscGolf.World
             }
         }
 
+        /// <summary>
+        /// A weathered sandstone arch standing across the local z axis (throw along z to go through).
+        /// <paramref name="span"/> is the half-width of the opening; <paramref name="depth"/> stretches
+        /// the rock front to back: 1 is a slender arch, 3 or more a short tunnel, a cave to throw through.
+        /// </summary>
+        public static Mesh Arch(int seed, float span, float depth, Color sandstone, bool ring = false)
+        {
+            var rnd = new System.Random(seed);
+            const int along = 40, around = 14;
+            float nseed = (float)rnd.NextDouble() * 100f;
+            float lean = ((float)rnd.NextDouble() - 0.5f) * 0.3f;
+            var verts = new List<Vector3>(); var cols = new List<Color>(); var tris = new List<int>();
+            for (int i = 0; i <= along; i++)
+            {
+                float u = i / (float)along;
+                // An arch springs from the ground; a ring (a rock window) is a full loop standing on its base.
+                float ang = ring ? -Mathf.PI * 0.5f + u * Mathf.PI * 2f : Mathf.Lerp(-0.2f, Mathf.PI + 0.2f, u);
+                float sy = ring ? 1f : 1.2f;
+                float lift = ring ? span + span * 0.35f : 0f;
+                Vector3 c = new Vector3(Mathf.Cos(ang) * span, Mathf.Sin(ang) * span * sy + lift, Mathf.Sin(ang) * lean * span);
+                Vector3 tangent = new Vector3(-Mathf.Sin(ang), Mathf.Cos(ang) * sy, Mathf.Cos(ang) * lean).normalized;
+                Vector3 up = Vector3.Cross(Vector3.forward, tangent).normalized;
+                Vector3 side = Vector3.Cross(tangent, up).normalized;
+                // Thick at the feet (or at the base of a ring), thinner at the top.
+                float thick = (ring ? Mathf.Lerp(2.0f, 4.2f, Mathf.Pow(Mathf.Max(0f, -Mathf.Sin(ang)), 2f)) : Mathf.Lerp(3.6f, 2.0f, Mathf.Sin(u * Mathf.PI))) * span / 8f;
+                for (int j = 0; j <= around; j++)
+                {
+                    float a = j / (float)around * Mathf.PI * 2f;
+                    Vector3 dir = up * Mathf.Cos(a) + side * Mathf.Sin(a) * 1.5f * depth;
+                    Vector3 p = c + dir * thick;
+                    float n = Mathf.PerlinNoise(p.x * 0.35f + nseed, p.y * 0.35f + p.z * 0.2f) * 0.6f + Mathf.PerlinNoise(p.x * 1.1f, p.y * 1.1f + p.z * 0.7f + nseed) * 0.4f;
+                    p += dir.normalized * (n - 0.5f) * 1.8f * span / 8f;
+                    verts.Add(p);
+                    float band = Mathf.Sin(p.y * 2.1f + n * 4f) * 0.5f + 0.5f;
+                    Color col = Color.Lerp(sandstone * 0.88f, sandstone * 1.15f + new Color(0.05f, 0.08f, 0.06f), band);
+                    // Darker inside the opening and underneath.
+                    col.a = Mathf.Lerp(0.5f, 1f, Mathf.Clamp01(Vector3.Dot(dir.normalized, Vector3.up) * 0.5f + 0.5f));
+                    cols.Add(col);
+                }
+            }
+            for (int i = 0; i < along; i++)
+                for (int j = 0; j < around; j++)
+                {
+                    int a = i * (around + 1) + j, b = a + 1, c = a + around + 1, d = c + 1;
+                    tris.Add(a); tris.Add(b); tris.Add(c); tris.Add(b); tris.Add(d); tris.Add(c);
+                }
+            var mesh = new Mesh { name = depth > 2f ? "Tunnel " + seed : "Arch " + seed };
+            mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            return mesh;
+        }
+
         static Mesh s_Sphere;
 
         /// <summary>A weathered granite boulder: a lumpy, flattened sphere with lighter tops.</summary>

@@ -216,7 +216,7 @@ namespace DiscGolf.EditorTools
             camGo.transform.SetParent(offset.transform, false);
             var cam = camGo.AddComponent<Camera>();
             cam.nearClipPlane = 0.05f;
-            cam.farClipPlane = 2500f;
+            cam.farClipPlane = 3500f;
             cam.clearFlags = CameraClearFlags.Skybox;
             camGo.AddComponent<AudioListener>();
             var hmd = camGo.AddComponent<TrackedPoseDriver>();
@@ -272,11 +272,15 @@ namespace DiscGolf.EditorTools
             var throwing = new GameObject("Throwing");
             var bag = new GameObject("Disc Bag").AddComponent<DiscBag>();
             bag.DiscTemplate = template;
+            bag.BodyMaterial = LandscapeBuilder.LandscapeMat;
             var hands = throwing.AddComponent<HandThrowSource>();
             hands.HoldEulerOffset = new Vector3(0f, 0f, 0f);
             var controller = throwing.AddComponent<ControllerThrowSource>();
             controller.HoldPositionOffset = new Vector3(0f, 0.02f, 0.05f);
             controller.HoldEulerOffset = new Vector3(0f, 0f, 0f);
+            // Analog grip: take at 75%, let go as soon as it eases below 60% (a late release reads slow).
+            controller.GrabThreshold = 0.75f;
+            controller.ReleaseThreshold = 0.6f;
             var caddie = throwing.AddComponent<CaddieThrowSource>();
             caddie.Controller = controller;
             caddie.Hands = hands;
@@ -318,6 +322,20 @@ namespace DiscGolf.EditorTools
             menu.Hole = hole;
             menu.ButtonMaterial = mats["Button"];
             menu.ButtonPressedMaterial = mats["ButtonPressed"];
+            var leftTip = new GameObject("Tip").transform; leftTip.SetParent(leftMarker.transform.parent, false); leftTip.localPosition = new Vector3(0f, 0f, 0.06f);
+            var rightTip = new GameObject("Tip").transform; rightTip.SetParent(rightMarker.transform.parent, false); rightTip.localPosition = new Vector3(0f, 0f, 0.06f);
+            menu.ControllerTips = new[] { leftTip, rightTip };
+            var features = holeGo.AddComponent<DiscGolf.World.LaneFeatures>();
+            features.RockMaterial = LandscapeBuilder.LandscapeMat;
+            hole.Features = features;
+            // The floating scorecard with Restart, Redo and Exit.
+            var card = holeGo.AddComponent<RoundCard>();
+            card.Hole = hole;
+            card.Menu = menu;
+            card.PanelMaterial = mats["CardPanel"];
+            card.BarMaterial = mats["CardBar"];
+            card.MapMaterial = mats["CardMap"];
+            card.Controllers = new[] { leftMarker.transform.parent, rightMarker.transform.parent };
             var board = new GameObject("Scoreboard");
             board.transform.SetParent(basket, false);
             board.transform.localPosition = new Vector3(0f, 2.3f, 0f);
@@ -354,6 +372,7 @@ namespace DiscGolf.EditorTools
             arrival.CourseRoot = course.gameObject;
             arrival.Sky = sky;
             arrival.World = world;
+            card.Arrival = arrival;
             // Sound of the place, and aiming by looking.
             var audio = worldGo.AddComponent<DiscGolf.World.WorldAudio>();
             audio.World = world;
@@ -568,6 +587,9 @@ namespace DiscGolf.EditorTools
                 ["HandPinch"] = Mat("HandRimSelect", Shader.Find("DiscGolf/HandRim"), new Color(1f, 0.85f, 0.2f), 0f),
                 ["Button"] = Mat("MenuButton", unlit, new Color(0.10f, 0.32f, 0.36f), 0f),
                 ["ButtonPressed"] = Mat("MenuButtonPressed", unlit, new Color(0.95f, 0.75f, 0.2f), 0f),
+                ["CardPanel"] = Mat("CardPanel", unlit, new Color(0.05f, 0.09f, 0.10f), 0f),
+                ["CardBar"] = Mat("CardBar", unlit, new Color(0.85f, 0.88f, 0.86f), 0f),
+                ["CardMap"] = Mat("CardMap", unlit, Color.white, 0f),
                 ["Reticle"] = Mat("CaddieReticle", unlit, new Color(1f, 1f, 1f), 0f),
             };
 

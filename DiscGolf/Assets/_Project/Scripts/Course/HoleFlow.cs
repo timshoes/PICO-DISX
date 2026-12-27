@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DiscGolf.Core;
 using DiscGolf.Flight;
 using DiscGolf.Throwing;
@@ -39,6 +40,8 @@ namespace DiscGolf.Course
         public float TeeStandBack = 0.8f;
 
         [Header("New holes")]
+        [Tooltip("Arches, tunnels and bank boulders laid out in each hole's lane.")]
+        public DiscGolf.World.LaneFeatures Features;
         [Tooltip("Course trees; Next hole moves them to new obstacle spots.")]
         public Transform[] Trees;
         public Vector2 BasketDistanceRange = new Vector2(22f, 55f);
@@ -49,6 +52,18 @@ namespace DiscGolf.Course
         public TextMesh Scoreboard;
 
         public int Strokes { get; private set; }
+        /// <summary>Distance of each counted throw this hole, in order (m).</summary>
+        public readonly List<float> ShotDistances = new List<float>();
+        /// <summary>Where each throw came to rest, in course space (for the hole map).</summary>
+        public readonly List<Vector3> ShotLies = new List<Vector3>();
+        /// <summary>Free do-overs taken this hole (marked on the card, never counted).</summary>
+        public int Redos { get; private set; }
+        /// <summary>The round so far: hole number to (strokes, par, redos) of its last finished play.</summary>
+        public readonly SortedDictionary<int, (int strokes, int par, int redos)> Card = new SortedDictionary<int, (int, int, int)>();
+        public bool CanRedo => Strokes > 0 && _redoReady;
+        bool _redoReady, _windSet;
+        Vector3 _beforeThrowPos; Quaternion _beforeThrowRot;
+        DiscFlight _lastThrown;
         public bool Complete { get; private set; }
         public float DistanceToBasket => Basket != null && Rig != null
             ? Vector3.ProjectOnPlane(Basket.position - Rig.HeadPosition, Vector3.up).magnitude : 0f;
@@ -125,6 +140,7 @@ namespace DiscGolf.Course
         {
             HoleNumber++;
             HoleName = $"Hole {HoleNumber}";
+            _windSet = false;
             GenerateLayout();
             Restart();
         }
@@ -136,6 +152,13 @@ namespace DiscGolf.Course
             Vector3 basketLocal = new Vector3(Random.Range(-BasketSideRange, BasketSideRange), Basket.localPosition.y, dist);
             Basket.localPosition = basketLocal;
             Par = dist > 45f ? 4 : 3;
+            _laidOut = true;
+            if (Features != null && CourseRoot != null)
+            {
+                Vector3 teeLocal = Tee != null ? CourseRoot.InverseTransformPoint(Tee.position) : Vector3.zero;
+                teeLocal.y = 0f;
+                Features.Layout(CourseRoot, teeLocal, new Vector3(basketLocal.x, 0f, basketLocal.z), Random.Range(0, int.MaxValue));
+            }
             if (Terrain != null && Terrain.Green != null)
                 Terrain.Green.localPosition = new Vector3(basketLocal.x, Terrain.Green.localPosition.y, basketLocal.z);
             if (Trees == null) return;
@@ -150,14 +173,24 @@ namespace DiscGolf.Course
                     float x = Random.Range(-9f, 9f) + basketLocal.x * (z / dist);
                     p = new Vector3(x, t.localPosition.y, z);
                     Vector3 toBasket = p - basketLocal; toBasket.y = 0f;
-                    if (toBasket.magnitude > 6.5f && new Vector2(x, z).magnitude > 4f) break;
+                    if (toBasket.magnitude > 6.5f && new Vector2(x, z).magnitude > 4f && ClearOfFeatures(p)) break;
                 }
                 t.localPosition = p;
             }
         }
 
+        bool _laidOut;
+
+        bool ClearOfFeatures(Vector3 p)
+        {
+            if (Features == null) return true;
+            foreach (var o in Features.Occupied) if (Vector2.Distance(new Vector2(o.x, o.z), new Vector2(p.x, p.z)) < 4.5f) return false;
+            return true;
+        }
+
         public void Restart()
         {
+            if (!_laidOut) GenerateLayout();
             _sliding = false;
             if (CourseRoot != null) CourseRoot.SetPositionAndRotation(_startPos, _startRot);
             // Lay the hole out in front of where you are looking, standing at the back of the tee.
@@ -170,6 +203,8 @@ namespace DiscGolf.Course
             }
             Strokes = 0;
             Complete = false;
+            ShotDistances.Clear(); ShotLies.Clear(); Redos = 0; _redoReady = false; _lastThrown = null;
+            if (!_windSet) RollWind();
             if (_hub != null) { _hub.ClearDiscs(); _hub.UnlockThrows(); }
             if (Terrain != null && Tee != null) Terrain.SetLie(Tee.position);
             Status = "On the tee";
@@ -180,6 +215,9 @@ namespace DiscGolf.Course
         void OnThrown(ThrowRelease release, DiscFlight disc)
         {
             if (Complete) return;
+            if (CourseRoot != null) { _beforeThrowPos = CourseRoot.position; _beforeThrowRot = CourseRoot.rotation; }
+            _lastThrown = disc;
+            _redoReady = true;
             Strokes++;
             _hub.LockThrows("disc in the air");
             _thrownAt = Time.time;
@@ -190,9 +228,15 @@ namespace DiscGolf.Course
         void OnLanded(DiscFlight disc)
         {
             if (Complete) return;
+            if (disc == _lastThrown && ShotDistances.Count < Strokes)
+            {
+                ShotDistances.Add(disc.HorizontalDistance);
+                ShotLies.Add(CourseRoot != null ? CourseRoot.InverseTransformPoint(disc.transform.position) : disc.transform.position);
+            }
             if (disc.InBasket)
             {
                 Complete = true;
+                Card[HoleNumber] = (Strokes, Par, Redos);
                 Status = $"In the basket! {Strokes} ({ScoreName(Strokes, Par)})";
                 _hub.LockThrows("hole complete, use Replay or Next hole");
                 Debug.Log($"[DISX] {HoleName} complete: {Strokes} strokes, par {Par} ({ScoreName(Strokes, Par)})");
@@ -290,6 +334,38 @@ namespace DiscGolf.Course
                 ? $"{Strokes} strokes: {ScoreName(Strokes, Par)}\n<size=60>use Replay or Next hole</size>"
                 : $"Strokes {Strokes}   {DistanceToBasket:0} m to go";
             Scoreboard.text = $"{HoleName}  Par {Par}\n{line2}";
+        }
+
+        /// <summary>A gentle breeze for the hole: 0.5 to 3 m/s from a random direction.</summary>
+        void RollWind()
+        {
+            _windSet = true;
+            float a = Random.Range(0f, Mathf.PI * 2f);
+            DiscFlight.Wind = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * Random.Range(0.5f, 3f);
+            Debug.Log($"[DISX] Wind {DiscFlight.Wind.magnitude:0.0} m/s");
+        }
+
+        /// <summary>
+        /// A free do-over of the last throw: back to where you threw it from, the stroke is not counted
+        /// and the card marks the redo.
+        /// </summary>
+        public void Redo()
+        {
+            if (!CanRedo) return;
+            _redoReady = false;
+            Strokes--;
+            Redos++;
+            if (ShotDistances.Count > Strokes) { ShotDistances.RemoveAt(ShotDistances.Count - 1); ShotLies.RemoveAt(ShotLies.Count - 1); }
+            if (Complete) Card.Remove(HoleNumber);
+            Complete = false;
+            _sliding = false;
+            if (CourseRoot != null) CourseRoot.SetPositionAndRotation(_beforeThrowPos, _beforeThrowRot);
+            if (_lastThrown != null) Destroy(_lastThrown.gameObject);
+            _lastThrown = null;
+            if (_hub != null) _hub.UnlockThrows();
+            Status = "Redo: throw again";
+            Debug.Log($"[DISX] {HoleName}: redo, back to stroke {Strokes + 1} (redos {Redos})");
+            UpdateScoreboard();
         }
 
         public static string ScoreName(int strokes, int par)

@@ -118,6 +118,11 @@ namespace DiscGolf.World
         float WallFootLeft(float z) => Recipe.ValleyHalfWidth * 0.95f + Fbm(z * 0.006f, 3.3f, 3) * 70f;
         float WallFootRight(float z) => Recipe.ValleyHalfWidth * 1.05f + Fbm(z * 0.006f, 8.1f, 3) * 70f;
 
+        /// <summary>1 where the left granite stands, 0 in the gaps; it ends before the far end.</summary>
+        public float WallMaskLeft(float z) => Smooth(0.38f, 0.52f, Fbm(z * 0.0045f + 3f, 1.7f, 2)) * (1f - Smooth(Recipe.ValleyLength * 0.55f, Recipe.ValleyLength * 0.85f, z)) * (1f - Smooth(-60f, -200f, z));
+        public float WallMaskRight(float z) => Smooth(0.45f, 0.6f, Fbm(z * 0.006f + 9f, 4.2f, 2)) * (1f - Smooth(Recipe.ValleyLength * 0.4f, Recipe.ValleyLength * 0.7f, z)) * (1f - Smooth(-40f, -160f, z));
+        public const float FarGroundY = -14f;
+
         /// <summary>Red sandstone mesas on the near left: 0..1 where the rock stands.</summary>
         float Mesa(float x, float z)
         {
@@ -134,11 +139,12 @@ namespace DiscGolf.World
             var r = Recipe;
             float h = (Fbm(x * 0.008f, z * 0.008f) - 0.5f) * r.Rolling + (Fbm(x * 0.035f, z * 0.035f) - 0.5f) * 1.6f;
             h *= 1f - Lane(x, z);
-            h += Cliff(-x - WallFootLeft(z), Fbm(x * 0.01f, z * 0.01f + 50f, 2));
-            h += Cliff(x - WallFootRight(z), Fbm(x * 0.01f + 30f, z * 0.01f, 2));
-            float nf = Fbm(x * 0.007f + 12f, 5.5f, 3);
-            h += Cliff(z - (r.ValleyLength + nf * 90f), Fbm(x * 0.012f, z * 0.012f + 9f, 2)) * 0.9f;
-            h += Smooth(-150f, -260f, z) * 40f;
+            // Granite on the left in separate domes and walls with gaps between them, lower bluffs on
+            // the right, and nothing closing the far end or behind you: the valley opens out to the
+            // horizon, so it never feels like a ring of mountains.
+            h += Cliff(-x - WallFootLeft(z), Fbm(x * 0.01f, z * 0.01f + 50f, 2)) * WallMaskLeft(z);
+            h += Cliff(x - WallFootRight(z), Fbm(x * 0.01f + 30f, z * 0.01f, 2)) * 0.4f * WallMaskRight(z);
+            h += Smooth(-150f, -260f, z) * 8f;
             float m = Mesa(x, z);
             h += m * (16f + 10f * Fbm(x * 0.05f, z * 0.05f, 2));
             h = Mathf.Max(h, -0.7f);  // the river sheet sits at -1: keep dry land above it
@@ -147,6 +153,10 @@ namespace DiscGolf.World
                 float dr = Mathf.Abs(x - RiverX(z));
                 h -= 2.1f * (1f - Smooth(r.RiverWidth * 0.5f, r.RiverWidth * 1.2f, dr)) * (1f - Lane(x, z));
             }
+            h -= Smooth(r.ValleyLength * 0.6f, r.ValleyLength + 160f, z) * 11f;  // the land falls away ahead, toward the lake
+            // The edge of the built land sinks to the far plain.
+            float ex = Mathf.Abs(x) / MaxX, ez = z > 0f ? z / MaxZ : z / MinZ;
+            h = Mathf.Lerp(h, FarGroundY, Smooth(0.82f, 1f, Mathf.Max(ex, ez)));
             return h;
         }
 
@@ -259,10 +269,11 @@ namespace DiscGolf.World
                 }
 
             if (HasRiver) BuildWater();
+            BuildHorizon();
             for (int a = 0; a < Recipe.Arches; a++)
             {
                 float z = 45f + a * 55f + (float)_rnd.NextDouble() * 20f;
-                float x = -(Recipe.LaneHalfWidth + 2f + (float)_rnd.NextDouble() * 12f) * (a % 2 == 0 ? 1f : -1f);
+                float x = -(Recipe.LaneHalfWidth + 30f + (float)_rnd.NextDouble() * 40f) * (a % 2 == 0 ? 1f : -1f);
                 BuildArch(new Vector3(x, 0f, z), (float)_rnd.NextDouble() * 50f - 25f, 6.5f + (float)_rnd.NextDouble() * 3f, a);
                 yield return null;
             }
@@ -327,56 +338,107 @@ namespace DiscGolf.World
 
         void BuildWater()
         {
-            // A sheet just below the meadow: it only shows where the ground dips (the river).
-            var mesh = Own(new Mesh { name = "Water" });
-            float y = -1.0f, x0 = Recipe.RiverOffset - 60f, x1 = Recipe.RiverOffset + 60f;
-            mesh.vertices = new[] { new Vector3(x0, y, MinZ), new Vector3(x1, y, MinZ), new Vector3(x1, y, MaxZ), new Vector3(x0, y, MaxZ) };
-            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            mesh.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            // A ribbon of water down the river's trench, following the ground as it falls toward
+            // the lake, so the river runs all the way out of the valley.
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var tris = new List<int>();
+            float half = Recipe.RiverWidth * 0.85f;
+            int k = 0;
+            for (float z = MinZ * 0.8f; z <= MaxZ * 0.97f; z += 8f, k++)
+            {
+                float cx = RiverX(z);
+                float slope = (RiverX(z + 1f) - RiverX(z - 1f)) * 0.5f;
+                Vector3 across = new Vector3(1f, 0f, -slope).normalized;
+                float y = HeightAt(cx, z) + 1.15f;
+                Vector3 c = new Vector3(cx, y, z);
+                verts.Add(c - across * half); verts.Add(c + across * half);
+                norms.Add(Vector3.up); norms.Add(Vector3.up);
+                if (k > 0) { int a = k * 2; tris.AddRange(new[] { a - 2, a, a - 1, a - 1, a, a + 1 }); }
+            }
+            var mesh = Own(new Mesh { name = "River" });
+            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
             AddMesh("River", Root, mesh, WaterMaterial, false, false);
+        }
+
+        /// <summary>
+        /// Beyond the built land: a wide plain, a lake ahead where the river ends, and low hazy ranges
+        /// far off with gaps between them, so the view opens to the horizon on every side.
+        /// </summary>
+        void BuildHorizon()
+        {
+            // Far plain: a big disc at the height the land's edges sink to.
+            const int seg = 72, rings = 5;
+            float[] radii = { 0f, 700f, 1100f, 1600f, 2200f, 2900f };
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            for (int r = 0; r <= rings; r++)
+                for (int s = 0; s <= seg; s++)
+                {
+                    float a = s / (float)seg * Mathf.PI * 2f;
+                    float x = Mathf.Cos(a) * radii[r], z = Mathf.Sin(a) * radii[r] + 250f;
+                    v.Add(new Vector3(x, FarGroundY - 0.3f - r * 0.5f, z));
+                    float n = Fbm(x * 0.002f, z * 0.002f, 3);
+                    Color col = Color.Lerp(Recipe.GrassA * 0.9f, new Color(0.55f, 0.55f, 0.30f), n);
+                    col.a = 1f;
+                    c.Add(col);
+                }
+            for (int r = 0; r < rings; r++)
+                for (int s = 0; s < seg; s++)
+                {
+                    int a = r * (seg + 1) + s, b = a + 1, d = a + seg + 1, e = d + 1;
+                    t.Add(a); t.Add(b); t.Add(d); t.Add(b); t.Add(e); t.Add(d);
+                }
+            var plain = Own(new Mesh { name = "Far Plain" });
+            plain.SetVertices(v); plain.SetColors(c); plain.SetTriangles(t, 0);
+            plain.RecalculateNormals(); plain.RecalculateBounds();
+            AddMesh("Far Plain", Root, plain, LandscapeMaterial, false, false);
+
+            // The lake ahead, where the river runs out of the valley.
+            var lake = Own(new Mesh { name = "Lake" });
+            float ly = FarGroundY + 0.4f, lx = RiverX(MaxZ), lz0 = MaxZ * 0.86f, lz1 = MaxZ + 1300f;
+            lake.vertices = new[] { new Vector3(lx - 900f, ly, lz0), new Vector3(lx + 900f, ly, lz0), new Vector3(lx + 1300f, ly, lz1), new Vector3(lx - 1300f, ly, lz1) };
+            lake.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+            lake.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            lake.RecalculateBounds();
+            AddMesh("Lake", Root, lake, WaterMaterial, false, false);
+
+            // Low ranges far away, in separate stretches with open sky between.
+            var rv = new List<Vector3>(); var rc = new List<Color>(); var rt = new List<int>();
+            int ranges = 5;
+            for (int g = 0; g < ranges; g++)
+            {
+                float centre = (g / (float)ranges) * Mathf.PI * 2f + (float)_rnd.NextDouble() * 0.6f;
+                float width = 0.35f + (float)_rnd.NextDouble() * 0.45f;   // radians of horizon
+                float dist = 2000f + (float)_rnd.NextDouble() * 500f;
+                float height = 70f + (float)_rnd.NextDouble() * 140f;
+                const int cols = 48;
+                int b0 = rv.Count;
+                for (int i = 0; i <= cols; i++)
+                {
+                    float u = i / (float)cols;
+                    float a = centre + (u - 0.5f) * width;
+                    float profile = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 0.7f);
+                    float n = Fbm(a * 9f + g * 7f, 2.5f, 4);
+                    float top = FarGroundY + height * profile * (0.55f + 0.9f * n);
+                    Vector3 dir = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+                    Vector3 basePt = dir * dist + new Vector3(0f, FarGroundY - 2f, 250f);
+                    rv.Add(basePt); rv.Add(new Vector3(basePt.x, top, basePt.z) - dir * 60f);
+                    Color low = Color.Lerp(Recipe.Granite, Recipe.GrassA, 0.4f) * 0.8f; low.a = 0.8f;
+                    Color high = Recipe.Granite * 0.95f; high.a = 1f;
+                    rc.Add(low); rc.Add(high);
+                    if (i > 0) { int k2 = b0 + i * 2; rt.AddRange(new[] { k2 - 2, k2 - 1, k2, k2 - 1, k2 + 1, k2 }); }
+                }
+            }
+            var ridge = Own(new Mesh { name = "Far Ranges" });
+            ridge.SetVertices(rv); ridge.SetColors(rc); ridge.SetTriangles(rt, 0);
+            ridge.RecalculateNormals(); ridge.RecalculateBounds();
+            AddMesh("Far Ranges", Root, ridge, LandscapeMaterial, false, false);
         }
 
         // ------------------------------------------------------------------ features
 
         void BuildArch(Vector3 at, float yaw, float span, int index)
         {
-            const int along = 40, around = 14;
-            float seed = (float)_rnd.NextDouble() * 100f;
-            float lean = ((float)_rnd.NextDouble() - 0.5f) * 0.3f;
-            var verts = new List<Vector3>(); var cols = new List<Color>(); var tris = new List<int>();
-            for (int i = 0; i <= along; i++)
-            {
-                float u = i / (float)along;
-                float ang = Mathf.Lerp(-0.2f, Mathf.PI + 0.2f, u);
-                Vector3 c = new Vector3(Mathf.Cos(ang) * span, Mathf.Sin(ang) * span * 1.2f, Mathf.Sin(ang) * lean * span);
-                Vector3 tangent = new Vector3(-Mathf.Sin(ang), Mathf.Cos(ang) * 1.2f, Mathf.Cos(ang) * lean).normalized;
-                Vector3 up = Vector3.Cross(Vector3.forward, tangent).normalized;
-                Vector3 side = Vector3.Cross(tangent, up).normalized;
-                float thick = Mathf.Lerp(3.6f, 2.0f, Mathf.Sin(u * Mathf.PI)) * span / 8f;
-                for (int j = 0; j <= around; j++)
-                {
-                    float a = j / (float)around * Mathf.PI * 2f;
-                    Vector3 dir = up * Mathf.Cos(a) + side * Mathf.Sin(a) * 1.5f;
-                    Vector3 p = c + dir * thick;
-                    float n = Mathf.PerlinNoise(p.x * 0.35f + seed, p.y * 0.35f + p.z * 0.2f) * 0.6f + Mathf.PerlinNoise(p.x * 1.1f, p.y * 1.1f + seed) * 0.4f;
-                    p += dir.normalized * (n - 0.5f) * 1.8f * span / 8f;
-                    verts.Add(p);
-                    float band = Mathf.Sin(p.y * 2.1f + n * 4f) * 0.5f + 0.5f;
-                    Color col = Color.Lerp(Recipe.Sandstone * 0.88f, Recipe.Sandstone * 1.15f + new Color(0.05f, 0.08f, 0.06f), band);
-                    col.a = Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(Vector3.Dot(dir.normalized, Vector3.up) * 0.5f + 0.5f));
-                    cols.Add(col);
-                }
-            }
-            for (int i = 0; i < along; i++)
-                for (int j = 0; j < around; j++)
-                {
-                    int a = i * (around + 1) + j, b = a + 1, c = a + around + 1, d = c + 1;
-                    tris.Add(a); tris.Add(b); tris.Add(c); tris.Add(b); tris.Add(d); tris.Add(c);
-                }
-            var mesh = Own(new Mesh { name = "Arch " + index });
-            mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var mesh = Own(Shapes.Arch(_rnd.Next(), span, 1f, Recipe.Sandstone));
             var go = AddMesh("Sandstone Arch " + index, Root, mesh, LandscapeMaterial, true);
             go.transform.localPosition = new Vector3(at.x, HeightAt(at.x, at.z) - 0.5f, at.z);
             go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
@@ -390,6 +452,13 @@ namespace DiscGolf.World
         {
             bool left = index % 2 == 0;
             float z = 180f + index * 140f + (float)_rnd.NextDouble() * 60f;
+            // Only where a wall stands (the walls have gaps now).
+            for (int tries = 0; tries < 30; tries++)
+            {
+                float zc = Mathf.Lerp(60f, Recipe.ValleyLength * 0.5f, (float)_rnd.NextDouble());
+                bool lc = tries < 20 ? left : !left;
+                if ((lc ? WallMaskLeft(zc) : WallMaskRight(zc)) > 0.9f) { z = zc; left = lc; break; }
+            }
             float foot = left ? -WallFootLeft(z) : WallFootRight(z);
             float sign = left ? -1f : 1f;
             // Walk up the face, from the base of the wall to the lip.

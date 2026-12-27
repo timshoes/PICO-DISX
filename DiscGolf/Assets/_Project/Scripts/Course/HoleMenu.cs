@@ -19,6 +19,8 @@ namespace DiscGolf.Course
         public Material ButtonPressedMaterial;
         [Tooltip("How directly the left palm must face your eyes to open the palm menu (0..1).")]
         public float PalmFacing = 0.55f;
+        [Tooltip("Controller tips that can also press buttons (tracked controller transforms).")]
+        public Transform[] ControllerTips;
 
         class Button
         {
@@ -51,7 +53,8 @@ namespace DiscGolf.Course
             _palmMenu.gameObject.SetActive(false);
         }
 
-        void AddButton(Transform parent, string label, Vector3 localPos, Vector3 size, Action onPress)
+        /// <summary>A poke button on <paramref name="parent"/>; returns its label so it can change.</summary>
+        public TextMesh AddButton(Transform parent, string label, Vector3 localPos, Vector3 size, Action onPress)
         {
             var root = new GameObject("Button " + label).transform;
             root.SetParent(parent, false);
@@ -80,6 +83,7 @@ namespace DiscGolf.Course
             tm.color = Color.white;
 
             _buttons.Add(new Button { Root = root, Face = r, Size = size, OnPress = onPress });
+            return tm;
         }
 
         XRHandSubsystem Subsystem()
@@ -133,6 +137,9 @@ namespace DiscGolf.Course
                 if (s.rightHand.isTracked && s.rightHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var rt)) tips.Add(rig.ToWorld(rt).position);
                 if (s.leftHand.isTracked && !palmUp && s.leftHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var lt)) tips.Add(rig.ToWorld(lt).position);
             }
+            if (ControllerTips != null)
+                foreach (var c in ControllerTips)
+                    if (c != null && c.gameObject.activeInHierarchy && (c.parent != null ? c.parent.localPosition : c.localPosition).sqrMagnitude > 1e-4f) tips.Add(c.position);
 
             foreach (var b in _buttons)
             {

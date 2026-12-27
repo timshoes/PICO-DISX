@@ -92,6 +92,26 @@ namespace DiscGolf.Throwing
             return true;
         }
 
+        /// <summary>
+        /// The disc sits flat in front of the fist, the way it is held by the rim: it points where the
+        /// controller points (left and right), and tilts with the wrist's roll (hyzer or anhyzer), but
+        /// not with the controller's own upward tilt, which made it stand on edge.
+        /// </summary>
+        protected override Pose HoldPose(Pose palm, Vector3 palmNormal)
+        {
+            Vector3 f = palm.rotation * Vector3.forward;
+            Vector3 flat = Vector3.ProjectOnPlane(f, Vector3.up);
+            if (flat.sqrMagnitude < 1e-4f) flat = Rig != null ? Rig.BodyForward : Vector3.forward;
+            flat.Normalize();
+            Vector3 cu = palm.rotation * Vector3.up;
+            Vector3 upInPlane = Vector3.ProjectOnPlane(cu, flat);
+            float roll = upInPlane.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(Vector3.up, upInPlane, flat) : 0f;
+            roll = Mathf.Clamp(roll, -70f, 70f);
+            Quaternion rot = Quaternion.LookRotation(flat, Vector3.up) * Quaternion.Euler(0f, 0f, roll);
+            Vector3 pos = palm.position + rot * new Vector3(0f, -0.01f, 0.1f);
+            return new Pose(pos, rot);
+        }
+
         protected override float ReadGrip() => _grip != null ? _grip.ReadValue<float>() : 0f;
 
         public override string Status =>
