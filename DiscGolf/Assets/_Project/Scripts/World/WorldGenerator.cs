@@ -38,6 +38,9 @@ namespace DiscGolf.World
         public float Progress { get; private set; }
         public Transform Root { get; private set; }
         public float LastBuildSeconds { get; private set; }
+        /// <summary>Where sounds belong, in the generated root's space: the foot of each fall, some trees.</summary>
+        public readonly List<Vector3> WaterfallSpots = new List<Vector3>();
+        public readonly List<Vector3> TreeSpots = new List<Vector3>();
 
         public const float MinX = -560f, MaxX = 560f, MinZ = -320f, MaxZ = 880f;
         const int ChunkCells = 40;
@@ -228,6 +231,7 @@ namespace DiscGolf.World
             if (Root != null) Kill(Root.gameObject);
             foreach (var m in _owned) Kill(m);
             _owned.Clear();
+            WaterfallSpots.Clear(); TreeSpots.Clear();
             Root = new GameObject("Generated World").transform;
             Root.SetParent(Parent != null ? Parent : transform, false);
 
@@ -415,6 +419,7 @@ namespace DiscGolf.World
             AddMesh("Waterfall " + index, Root, mesh, WaterfallMaterial, false, false);
 
             Vector3 basePt = pts[pts.Count - 1];
+            WaterfallSpots.Add(basePt);
             if (MistMaterial != null)
             {
                 var mistGo = new GameObject("Mist " + index);
@@ -480,6 +485,7 @@ namespace DiscGolf.World
                 float s = 1.2f + (float)_rnd.NextDouble() * 1.6f;
                 var m = Matrix4x4.TRS(new Vector3(x, h - 0.2f, z), Quaternion.Euler(0f, (float)_rnd.NextDouble() * 360f, 0f), new Vector3(s, s * (0.9f + 0.3f * (float)_rnd.NextDouble()), s));
                 combine.Add(new CombineInstance { mesh = variants[placed % variants.Length], transform = m });
+                if (placed % 7 == 0) TreeSpots.Add(new Vector3(x, h + 6f * s, z));
                 placed++;
                 if (combine.Count >= 60) { FlushForest(parent, combine, batch++); yield return null; }
             }

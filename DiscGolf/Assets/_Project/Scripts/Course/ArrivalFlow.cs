@@ -44,6 +44,7 @@ namespace DiscGolf.Course
         {
             if (Hole != null) Hole.WaitForArrival = true;
             if (CourseRoot != null) CourseRoot.SetActive(false);
+            AudioListener.volume = 0f;  // the outdoors arrives as sound first, when the room opens
             if (Sky != null) Sky.SetActive(false);
         }
 
@@ -147,12 +148,19 @@ namespace DiscGolf.Course
             if (Hole != null) Hole.Restart();
             if (ThrowInput.Instance != null) ThrowInput.Instance.LockThrows("arriving");
 
+            // Sound first: the valley is heard through the walls before they open.
+            for (float a = 0f; a < 1.6f; a += Time.deltaTime)
+            {
+                AudioListener.volume = Mathf.SmoothStep(0f, 0.75f, a / 1.6f);
+                yield return null;
+            }
             float t = 0f;
             while (t < 1f)
             {
                 t = Mathf.Min(1f, t + Time.deltaTime / Mathf.Max(RevealSeconds, 0.01f));
                 float e = t * t * (3f - 2f * t);
                 if (Portal != null) { Portal.SetReveal(e * RevealHalfAngle); Portal.SetGlow(1f - t); }
+                AudioListener.volume = Mathf.Lerp(0.75f, 1f, t);
                 yield return null;
             }
             Current = Stage.Playing;

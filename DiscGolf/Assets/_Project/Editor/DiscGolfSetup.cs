@@ -123,6 +123,8 @@ namespace DiscGolf.EditorTools
 
             Enable(settings.GetFeature<HandTracking>(), true);
             Enable(settings.GetFeature<HandInteractionProfile>(), true);
+            // Eye gaze for aiming by looking: PICO 4 Pro / Ultra have eye tracking; Quest 2 and 3 do not.
+            Enable(settings.GetFeature<UnityEngine.XR.OpenXR.Features.Interactions.EyeGazeInteraction>(), pico);
             Enable(settings.GetFeature<MetaHandTrackingAim>(), !pico);
             Enable(settings.GetFeature<MetaQuestFeature>(), !pico);
             Enable(settings.GetFeature<OculusTouchControllerProfile>(), !pico);
@@ -352,6 +354,14 @@ namespace DiscGolf.EditorTools
             arrival.CourseRoot = course.gameObject;
             arrival.Sky = sky;
             arrival.World = world;
+            // Sound of the place, and aiming by looking.
+            var audio = worldGo.AddComponent<DiscGolf.World.WorldAudio>();
+            audio.World = world;
+            var gazeGo = new GameObject("Gaze Aim");
+            var gaze = gazeGo.AddComponent<GazeAim>();
+            gaze.Hub = hub;
+            gaze.Basket = basket;
+            gaze.LineMaterial = Mat("AimLine", Shader.Find("DiscGolf/AimLine"), new Color(1f, 1f, 1f, 0.45f), 0f);
             var promptGo = new GameObject("Arrival Prompt");
             promptGo.transform.position = new Vector3(0f, 1.45f, 1.3f);
             var prompt = promptGo.AddComponent<TextMesh>();
