@@ -138,7 +138,8 @@ namespace DiscGolf.Throwing
                 AimPoint = FindLanding(ray);
                 Power = 0f;
                 Curve = 0f;
-                if (PressHeld)
+                // WasPressedThisFrame too: an emulator tap can press and release between two frames.
+                if (PressHeld || _press.WasPressedThisFrame())
                 {
                     _pressed = true;
                     _dragged = false;
