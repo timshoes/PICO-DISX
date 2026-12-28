@@ -19,7 +19,7 @@ namespace DiscGolf.EditorTools
         public const float MinX = -560f, MaxX = 560f, MinZ = -320f, MaxZ = 880f, Cell = 6f;
         const int ChunkCells = 48;
 
-        public static Material LandscapeMat, WaterMat, SkyMat, WaterfallMat, RainbowMat, MistMat;
+        public static Material LandscapeMat, WaterMat, SkyMat, WaterfallMat, RainbowMat, MistMat, LightShaftMat;
         public static Texture2D Noise;
 
         // ------------------------------------------------------------------ shape of the land
@@ -167,6 +167,7 @@ namespace DiscGolf.EditorTools
             WaterfallMat.SetTexture("_NoiseTex", Noise);
             RainbowMat = MakeMat("Rainbow", "DiscGolf/Rainbow");
             MistMat = MakeMat("Mist", "DiscGolf/Mist");
+            LightShaftMat = MakeMat("LightShaft", "DiscGolf/LightShaft");
         }
 
         static Material MakeMat(string name, string shader)

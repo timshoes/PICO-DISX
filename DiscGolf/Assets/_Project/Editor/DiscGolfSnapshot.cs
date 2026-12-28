@@ -50,13 +50,26 @@ namespace DiscGolf.EditorTools
                 Debug.Log("[DISX] Snapshot " + name);
             }
 
-            var feats = Object.FindAnyObjectByType<DiscGolf.World.LaneFeatures>();
-            var courseT = GameObject.Find("Course")?.transform;
-            var basketT = GameObject.Find("Basket")?.transform;
-            if (basketT != null) basketT.localPosition = new Vector3(3f, basketT.localPosition.y, 42f);
-            if (feats != null && courseT != null) feats.Layout(courseT, Vector3.zero, new Vector3(3f, 0f, 42f), seed * 13 + 5);
-            Shot("lane-from-tee", new Vector3(0f, 1.6f, -1.5f), new Vector3(4f, 3f, 0f));
-            Shot("lane-above", new Vector3(-14f, 16f, -12f), new Vector3(32f, 28f, 0f));
+            // Every hole from its tee, and the whole course from above.
+            string only = System.Environment.GetEnvironmentVariable("DISX_HOLES");
+            if (world != null && world.Course != null)
+            {
+                var basketT = GameObject.Find("Basket")?.transform;
+                foreach (var h in world.Course.Holes)
+                {
+                    if (!string.IsNullOrEmpty(only) && !only.Contains(h.Number.ToString())) continue;
+                    Vector2 d = h.Direction;
+                    Vector2 eye2 = h.Tee - d * 2f;
+                    var eye = new Vector3(eye2.x, world.HeightAt(eye2.x, eye2.y) + 1.65f, eye2.y);
+                    if (basketT != null) basketT.localPosition = new Vector3(h.Basket.x, world.HeightAt(h.Basket.x, h.Basket.y) + 0f, h.Basket.y);
+                    float yaw = Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
+                    Shot($"hole{h.Number}-tee", eye, new Vector3(4f, yaw, 0f));
+                    Vector2 mid = Vector2.Lerp(h.Tee, h.Basket, 0.5f) - d * 30f + new Vector2(d.y, -d.x) * 22f;
+                    Shot($"hole{h.Number}-above", new Vector3(mid.x, world.HeightAt(mid.x, mid.y) + 26f, mid.y), new Vector3(30f, yaw - 25f, 0f));
+                }
+                Vector2 c = Vector2.zero; foreach (var h in world.Course.Holes) c += (h.Tee + h.Basket) * 0.5f; c /= world.Course.Holes.Count;
+                Shot("course-map", new Vector3(c.x, 620f, c.y), new Vector3(90f, 0f, 0f));
+            }
             Shot("valley-from-tee", new Vector3(0f, 1.6f, -1.5f), new Vector3(2f, 0f, 0f));
             Shot("valley-left", new Vector3(0f, 1.6f, -1.5f), new Vector3(0f, -45f, 0f));
             Shot("valley-right", new Vector3(0f, 1.6f, -1.5f), new Vector3(0f, 50f, 0f));

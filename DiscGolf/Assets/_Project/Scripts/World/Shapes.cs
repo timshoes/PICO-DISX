@@ -115,6 +115,226 @@ namespace DiscGolf.World
             return mesh;
         }
 
+        /// <summary>
+        /// A giant sequoia: a huge fluted cinnamon-red trunk with a wide buttressed foot, bare for
+        /// most of its height, and rounded clumps of foliage high up. About 45 to 60 m tall.
+        /// </summary>
+        public static Mesh Sequoia(int seed, out float trunkRadius)
+        {
+            var rnd = new System.Random(seed);
+            float R() => (float)rnd.NextDouble();
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            float height = 45f + R() * 15f;
+            trunkRadius = 2.6f + R() * 0.9f;
+            const int sides = 18, rings = 14;
+            float ox = R() * 20f;
+            for (int k = 0; k <= rings; k++)
+            {
+                float f = k / (float)rings;
+                float y = Mathf.Pow(f, 1.2f) * height * 0.82f;
+                // Buttressed foot, then a slow taper.
+                float rr = trunkRadius * (Mathf.Lerp(1f, 0.32f, f) + 0.7f * Mathf.Pow(1f - Mathf.Clamp01(y / 4f), 2f));
+                for (int s = 0; s <= sides; s++)
+                {
+                    float a = s / (float)sides * Mathf.PI * 2f;
+                    // Deep vertical fluting of the bark.
+                    float flute = 1f + 0.07f * Mathf.Sin(a * 9f + ox) + 0.04f * Mathf.Sin(a * 23f + ox * 2f);
+                    v.Add(new Vector3(Mathf.Cos(a) * rr * flute, y, Mathf.Sin(a) * rr * flute));
+                    float stripe = Mathf.PerlinNoise(a * 6f + ox, y * 0.08f);
+                    Color bark = Color.Lerp(new Color(0.42f, 0.18f, 0.09f), new Color(0.66f, 0.33f, 0.17f), stripe);
+                    bark.a = Mathf.Lerp(0.45f, 0.9f, Mathf.Clamp01(y / 6f)) * (0.85f + 0.15f * flute);
+                    c.Add(bark);
+                }
+            }
+            for (int k = 0; k < rings; k++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = k * (sides + 1) + s, b = a + 1, d = a + sides + 1, e = d + 1;
+                    t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e);
+                }
+            // Foliage clumps in the top third, the crown narrowing to a rounded top.
+            int clumps = 9 + rnd.Next(5);
+            for (int i = 0; i < clumps; i++)
+            {
+                float f = Mathf.Lerp(0.55f, 0.98f, i / (float)(clumps - 1));
+                float y = height * f;
+                float reach = Mathf.Lerp(7f, 2.5f, f) * (0.8f + 0.4f * R());
+                float a = R() * Mathf.PI * 2f;
+                Vector3 centre = new Vector3(Mathf.Cos(a) * reach * 0.6f, y, Mathf.Sin(a) * reach * 0.6f);
+                Blob(v, c, t, centre, new Vector3(reach, reach * 0.55f, reach), rnd,
+                     new Color(0.10f, 0.24f, 0.10f, 0.45f), new Color(0.22f, 0.40f, 0.16f, 1f));
+            }
+            return Finish("Sequoia " + seed, v, c, t, 0.4f);
+        }
+
+        /// <summary>A saguaro cactus: a ribbed green column with two or three upturned arms.</summary>
+        public static Mesh Saguaro(int seed)
+        {
+            var rnd = new System.Random(seed);
+            float R() => (float)rnd.NextDouble();
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            float height = 5f + R() * 6f, r = 0.32f + R() * 0.12f;
+            Color low = new Color(0.22f, 0.36f, 0.18f, 0.6f), high = new Color(0.36f, 0.50f, 0.26f, 1f);
+            Ribbed(v, c, t, Vector3.zero, Vector3.up, height, r, low, high);
+            int arms = 1 + rnd.Next(3);
+            for (int i = 0; i < arms; i++)
+            {
+                float a = R() * Mathf.PI * 2f, y = height * (0.4f + 0.25f * R());
+                Vector3 side = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                float ra = r * 0.7f, outLen = 0.6f + R() * 0.5f;
+                Ribbed(v, c, t, new Vector3(0f, y, 0f), side, outLen + r, ra, low, high);
+                Ribbed(v, c, t, new Vector3(0f, y, 0f) + side * (outLen + r), Vector3.up, height * (0.3f + 0.25f * R()), ra, low, high);
+            }
+            return Finish("Saguaro " + seed, v, c, t, 0f);
+        }
+
+        /// <summary>A banded red sandstone hoodoo: a stack of weathered drums with a capstone.</summary>
+        public static Mesh Hoodoo(int seed, Color sandstone)
+        {
+            var rnd = new System.Random(seed);
+            float R() => (float)rnd.NextDouble();
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            float height = 7f + R() * 12f, r = 1.4f + R() * 1.6f;
+            const int sides = 12, rings = 16;
+            float ox = R() * 30f;
+            for (int k = 0; k <= rings; k++)
+            {
+                float f = k / (float)rings, y = f * height;
+                // Pinched waists between harder bands, a wider cap at the top.
+                float waist = 0.75f + 0.25f * Mathf.Sin(f * Mathf.PI * (3f + R() * 0.2f) + ox);
+                float rr = r * Mathf.Lerp(1.25f, 0.7f, f) * waist * (f > 0.88f ? 1.35f : 1f);
+                for (int s = 0; s <= sides; s++)
+                {
+                    float a = s / (float)sides * Mathf.PI * 2f;
+                    float n = Mathf.PerlinNoise(Mathf.Cos(a) * 1.5f + ox, y * 0.3f) * 0.35f;
+                    v.Add(new Vector3(Mathf.Cos(a) * rr * (0.85f + n), y, Mathf.Sin(a) * rr * (0.85f + n)));
+                    float band = Mathf.Sin(y * 2.3f + n * 6f) * 0.5f + 0.5f;
+                    Color col = Color.Lerp(sandstone * 0.82f, sandstone * 1.18f + new Color(0.08f, 0.07f, 0.04f), band);
+                    if (f > 0.88f) col = Color.Lerp(col, new Color(0.80f, 0.70f, 0.55f), 0.5f);
+                    col.a = Mathf.Lerp(0.55f, 1f, f);
+                    c.Add(col);
+                }
+            }
+            for (int k = 0; k < rings; k++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = k * (sides + 1) + s, b = a + 1, d = a + sides + 1, e = d + 1;
+                    t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e);
+                }
+            return Finish("Hoodoo " + seed, v, c, t, 0f);
+        }
+
+        /// <summary>
+        /// A wooden footbridge along local z: planks, two side beams and simple rails, arched a
+        /// little in the middle. <paramref name="length"/> and <paramref name="width"/> in metres.
+        /// </summary>
+        public static Mesh Bridge(float length, float width)
+        {
+            var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            Color wood = new Color(0.46f, 0.32f, 0.19f, 0.9f), dark = new Color(0.30f, 0.20f, 0.12f, 0.6f);
+            int planks = Mathf.Max(4, Mathf.RoundToInt(length / 0.32f));
+            float Arch(float z) => 0.45f * Mathf.Sin(Mathf.Clamp01(z / length + 0.5f) * Mathf.PI);
+            for (int i = 0; i < planks; i++)
+            {
+                float z0 = -length * 0.5f + i * length / planks, z1 = z0 + length / planks * 0.85f;
+                float y = Arch((z0 + z1) * 0.5f);
+                Box(v, c, t, new Vector3(0f, y, (z0 + z1) * 0.5f), new Vector3(width, 0.07f, z1 - z0), i % 3 == 0 ? wood * 0.9f : wood);
+            }
+            int posts = Mathf.Max(3, Mathf.RoundToInt(length / 1.6f));
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                float x = sx * width * 0.5f;
+                for (int i = 0; i <= posts; i++)
+                {
+                    float z = -length * 0.5f + i * length / posts;
+                    Box(v, c, t, new Vector3(x, Arch(z) + 0.45f, z), new Vector3(0.09f, 0.95f, 0.09f), dark);
+                    if (i < posts)
+                    {
+                        float zm = z + length / posts * 0.5f;
+                        Box(v, c, t, new Vector3(x, Arch(zm) + 0.9f, zm), new Vector3(0.07f, 0.07f, length / posts), wood);
+                        Box(v, c, t, new Vector3(x, Arch(zm) - 0.08f, zm), new Vector3(0.14f, 0.18f, length / posts), dark);
+                    }
+                }
+            }
+            return Finish("Footbridge", v, c, t, 0f);
+        }
+
+        static void Box(List<Vector3> v, List<Color> c, List<int> t, Vector3 centre, Vector3 size, Color col)
+        {
+            Vector3 h = size * 0.5f;
+            Vector3[] n = { Vector3.right, Vector3.left, Vector3.up, Vector3.down, Vector3.forward, Vector3.back };
+            foreach (var f in n)
+            {
+                Vector3 u = Mathf.Abs(f.y) > 0.5f ? Vector3.right : Vector3.up;
+                Vector3 w = Vector3.Cross(f, u);
+                int b = v.Count;
+                Vector3 fc = centre + Vector3.Scale(f, h);
+                Vector3 uu = Vector3.Scale(u, h), ww = Vector3.Scale(w, h);
+                v.Add(fc - uu - ww); v.Add(fc + uu - ww); v.Add(fc + uu + ww); v.Add(fc - uu + ww);
+                Color shade = col; shade.a = col.a * (f.y < -0.5f ? 0.5f : 1f);
+                for (int i = 0; i < 4; i++) c.Add(shade);
+                t.Add(b); t.Add(b + 1); t.Add(b + 2); t.Add(b); t.Add(b + 2); t.Add(b + 3);
+            }
+        }
+
+        static void Ribbed(List<Vector3> v, List<Color> c, List<int> t, Vector3 from, Vector3 dir, float len, float r, Color low, Color high)
+        {
+            const int sides = 12, rings = 6;
+            dir.Normalize();
+            Vector3 a1 = Vector3.Cross(dir, Mathf.Abs(dir.y) > 0.9f ? Vector3.right : Vector3.up).normalized, a2 = Vector3.Cross(dir, a1);
+            int b = v.Count;
+            for (int k = 0; k <= rings; k++)
+            {
+                float f = k / (float)rings;
+                float rr = r * (k == rings ? 0.55f : 1f);
+                for (int s = 0; s <= sides; s++)
+                {
+                    float a = s / (float)sides * Mathf.PI * 2f;
+                    float rib = 1f + 0.12f * Mathf.Cos(a * 6f);
+                    v.Add(from + dir * (len * f) + (a1 * Mathf.Cos(a) + a2 * Mathf.Sin(a)) * rr * rib);
+                    c.Add(Color.Lerp(low, high, 0.3f + 0.7f * f) * (0.85f + 0.15f * rib));
+                }
+            }
+            for (int k = 0; k < rings; k++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int a = b + k * (sides + 1) + s, bb = a + 1, d = a + sides + 1, e = d + 1;
+                    t.Add(a); t.Add(d); t.Add(bb); t.Add(bb); t.Add(d); t.Add(e);
+                }
+        }
+
+        static void Blob(List<Vector3> v, List<Color> c, List<int> t, Vector3 centre, Vector3 radii, System.Random rnd, Color low, Color high)
+        {
+            if (s_Sphere == null) s_Sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
+            var sv = s_Sphere.vertices; var st = s_Sphere.triangles;
+            float ox = (float)rnd.NextDouble() * 40f;
+            int b = v.Count;
+            foreach (var p in sv)
+            {
+                Vector3 d = p.normalized;
+                float n = Mathf.PerlinNoise(d.x * 2.2f + ox, d.y * 2.2f + d.z * 1.7f) * 0.5f + 0.75f;
+                v.Add(centre + Vector3.Scale(d, radii) * n);
+                c.Add(Color.Lerp(low, high, Mathf.Clamp01(d.y * 0.6f + 0.5f)));
+            }
+            foreach (int i in st) t.Add(b + i);
+        }
+
+        static Mesh Finish(string name, List<Vector3> v, List<Color> c, List<int> t, float upBend)
+        {
+            var mesh = new Mesh { name = name };
+            if (v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0);
+            mesh.RecalculateNormals();
+            if (upBend > 0f)
+            {
+                var n = mesh.normals;
+                for (int i = 0; i < n.Length; i++) n[i] = (n[i] + Vector3.up * upBend).normalized;
+                mesh.normals = n;
+            }
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
         static Mesh s_Sphere;
 
         /// <summary>A weathered granite boulder: a lumpy, flattened sphere with lighter tops.</summary>

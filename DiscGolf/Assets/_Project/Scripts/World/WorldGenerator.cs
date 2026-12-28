@@ -15,7 +15,7 @@ namespace DiscGolf.World
     /// vertex colours, which is what "baking" can mean for a world made on the fly.
     /// Work is spread over frames so the headset never stalls.
     /// </summary>
-    public class WorldGenerator : MonoBehaviour
+    public partial class WorldGenerator : MonoBehaviour
     {
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
@@ -100,6 +100,7 @@ namespace DiscGolf.World
         /// <summary>How much of the play lane is kept flat, 0..1.</summary>
         public float Lane(float x, float z)
         {
+            if (HasCourse) return FairwayWeight(x, z);
             var r = Recipe;
             float lx = 1f - Mathf.InverseLerp(r.LaneHalfWidth - 4f, r.LaneHalfWidth + 18f, Mathf.Abs(x));
             float lz = Mathf.InverseLerp(-40f, -18f, z) * (1f - Mathf.InverseLerp(r.LaneLength - 15f, r.LaneLength + 20f, z));
@@ -138,21 +139,23 @@ namespace DiscGolf.World
         {
             var r = Recipe;
             float h = (Fbm(x * 0.008f, z * 0.008f) - 0.5f) * r.Rolling + (Fbm(x * 0.035f, z * 0.035f) - 0.5f) * 1.6f;
-            h *= 1f - Lane(x, z);
+            float lane = Lane(x, z);
+            h *= 1f - lane;
             // Granite on the left in separate domes and walls with gaps between them, lower bluffs on
             // the right, and nothing closing the far end or behind you: the valley opens out to the
             // horizon, so it never feels like a ring of mountains.
             h += Cliff(-x - WallFootLeft(z), Fbm(x * 0.01f, z * 0.01f + 50f, 2)) * WallMaskLeft(z);
             h += Cliff(x - WallFootRight(z), Fbm(x * 0.01f + 30f, z * 0.01f, 2)) * 0.4f * WallMaskRight(z);
             h += Smooth(-150f, -260f, z) * 8f;
-            float m = Mesa(x, z);
+            float m = Mesa(x, z) * (1f - lane);
             h += m * (16f + 10f * Fbm(x * 0.05f, z * 0.05f, 2));
             h = Mathf.Max(h, -0.7f);  // the river sheet sits at -1: keep dry land above it
             if (HasRiver)
             {
                 float dr = Mathf.Abs(x - RiverX(z));
-                h -= 2.1f * (1f - Smooth(r.RiverWidth * 0.5f, r.RiverWidth * 1.2f, dr)) * (1f - Lane(x, z));
+                h -= 2.1f * (1f - Smooth(r.RiverWidth * 0.5f, r.RiverWidth * 1.2f, dr)) * (1f - Pad(x, z));
             }
+            if (HasCourse) h = SculptCourse(x, z, h);
             h -= Smooth(r.ValleyLength * 0.6f, r.ValleyLength + 160f, z) * 11f;  // the land falls away ahead, toward the lake
             // The edge of the built land sinks to the far plain.
             float ex = Mathf.Abs(x) / MaxX, ez = z > 0f ? z / MaxZ : z / MinZ;
@@ -208,6 +211,7 @@ namespace DiscGolf.World
                 c = Color.Lerp(c, new Color(0.18f, 0.40f, 0.15f), (1f - Smooth(8f, 30f, dr)) * 0.6f);
                 c = Color.Lerp(c, new Color(0.58f, 0.53f, 0.42f), 1f - Smooth(r.RiverWidth * 0.6f, r.RiverWidth * 1.1f, dr));
             }
+            c = AreaGround(c, x, z, slope);
             Color granite = Color.Lerp(r.Granite * 0.93f, new Color(0.72f, 0.64f, 0.50f), Fbm(x * 0.02f, h * 0.05f + z * 0.004f, 3));
             // Dark water streaks down the granite, as on real cliff faces.
             float streak = Smooth(0.55f, 0.75f, Fbm((x + z) * 0.08f, h * 0.004f, 2));
@@ -237,6 +241,7 @@ namespace DiscGolf.World
             var rs = new System.Random(Recipe.Seed);
             _ox = (float)rs.NextDouble() * 1000f; _oz = (float)rs.NextDouble() * 1000f;
             _rnd = new System.Random(Recipe.Seed * 7919 + 13);
+            PrepareCourse();
 
             if (Root != null) Kill(Root.gameObject);
             foreach (var m in _owned) Kill(m);
@@ -274,6 +279,7 @@ namespace DiscGolf.World
             {
                 float z = 45f + a * 55f + (float)_rnd.NextDouble() * 20f;
                 float x = -(Recipe.LaneHalfWidth + 30f + (float)_rnd.NextDouble() * 40f) * (a % 2 == 0 ? 1f : -1f);
+                if (HasCourse && Lane(x, z) > 0.01f) { x = (a % 2 == 0 ? -1f : 1f) * (Recipe.ValleyHalfWidth * 0.75f); z += 40f; }
                 BuildArch(new Vector3(x, 0f, z), (float)_rnd.NextDouble() * 50f - 25f, 6.5f + (float)_rnd.NextDouble() * 3f, a);
                 yield return null;
             }
@@ -281,6 +287,7 @@ namespace DiscGolf.World
             Progress = 0.85f;
             yield return BuildForest();
             BuildBoulders();
+            yield return BuildCourseAreas();
             Progress = 1f;
             IsReady = true;
             LastBuildSeconds = Time.realtimeSinceStartup - t0;
@@ -350,7 +357,9 @@ namespace DiscGolf.World
                 Vector3 across = new Vector3(1f, 0f, -slope).normalized;
                 float y = HeightAt(cx, z) + 1.15f;
                 Vector3 c = new Vector3(cx, y, z);
-                verts.Add(c - across * half); verts.Add(c + across * half);
+                float wHalf = half * (1f - Smooth(0.2f, 0.6f, Pad(cx, z)));
+                if (wHalf < 0.2f) c.y -= 2f;
+                verts.Add(c - across * wHalf); verts.Add(c + across * wHalf);
                 norms.Add(Vector3.up); norms.Add(Vector3.up);
                 if (k > 0) { int a = k * 2; tris.AddRange(new[] { a - 2, a, a - 1, a - 1, a, a + 1 }); }
             }
@@ -547,7 +556,7 @@ namespace DiscGolf.World
                 float z = Mathf.Lerp(-120f, Recipe.ValleyLength - 20f, (float)_rnd.NextDouble());
                 if (Lane(x, z) > 0.05f || Mesa(x, z) > 0.05f) continue;
                 if (HasRiver && Mathf.Abs(x - RiverX(z)) < Recipe.RiverWidth * 1.3f) continue;
-                if (Mathf.Abs(x) < Recipe.LaneHalfWidth + 4f && z < Recipe.LaneLength + 30f && z > -30f) continue;
+                if (HasCourse ? !PinesAllowed(x, z) : (Mathf.Abs(x) < Recipe.LaneHalfWidth + 4f && z < Recipe.LaneLength + 30f && z > -30f)) continue;
                 float h = HeightAt(x, z);
                 if (HeightAt(x + 3f, z) - HeightAt(x - 3f, z) > 2.5f || HeightAt(x, z + 3f) - HeightAt(x, z - 3f) > 2.5f) continue;
                 if (Fbm(x * 0.02f + 70f, z * 0.02f, 3) < 0.62f - Recipe.Forest * 0.25f) continue;  // groves, not an even scatter
@@ -580,7 +589,7 @@ namespace DiscGolf.World
             {
                 float x = Mathf.Lerp(-WallFootLeft(0f) + 20f, WallFootRight(0f) - 20f, (float)_rnd.NextDouble());
                 float z = Mathf.Lerp(-60f, Recipe.ValleyLength * 0.7f, (float)_rnd.NextDouble());
-                if (Lane(x, z) > 0.2f) continue;
+                if (Lane(x, z) > 0.05f) continue;
                 float s = 1.5f + (float)_rnd.NextDouble() * 4.5f;
                 var mesh = meshes[i % meshes.Length];
                 var go = AddMesh("Boulder", parent, mesh, LandscapeMaterial, true);

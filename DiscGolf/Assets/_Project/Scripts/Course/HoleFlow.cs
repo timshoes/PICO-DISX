@@ -39,6 +39,17 @@ namespace DiscGolf.Course
         [Tooltip("Where you stand on the tee: this far behind its centre, m.")]
         public float TeeStandBack = 0.8f;
 
+        [Header("Course")]
+        [Tooltip("The generated world and its course of nine: tees, baskets and par come from its recipe.")]
+        public DiscGolf.World.WorldGenerator World;
+        public int HolesInRound => World != null && World.Course != null && World.Course.Holes.Count > 0 ? World.Course.Holes.Count : 0;
+        public DiscGolf.World.HoleRecipe CurrentRecipe => HolesInRound > 0 ? World.Course.Hole(HoleNumber) : null;
+        public bool RoundComplete => Complete && HolesInRound > 0 && HoleNumber >= HolesInRound;
+        public int RoundStrokes { get { int s = 0; foreach (var kv in Card) s += kv.Value.strokes; return s; } }
+        public int RoundPar { get { int s = 0; foreach (var kv in Card) s += kv.Value.par; return s; } }
+        float _basketBaseY = float.NaN;
+        Vector3 _lastLieCourse; bool _hasLastLie;
+
         [Header("New holes")]
         [Tooltip("Arches, tunnels and bank boulders laid out in each hole's lane.")]
         public DiscGolf.World.LaneFeatures Features;
@@ -80,6 +91,9 @@ namespace DiscGolf.Course
         Vector3 _fromPos, _toPos;
         Quaternion _fromRot, _toRot;
         float _slideStartTime;
+        float _slideSeconds = 1.2f;
+        [Tooltip("How long the glide to the next tee takes, s.")]
+        public float WalkSeconds = 3.5f;
 
         XRRig Rig => XRRig.Instance;
         float _thrownAt;
@@ -138,27 +152,30 @@ namespace DiscGolf.Course
         /// <summary>A new hole: the basket and trees move to a new layout, then it starts.</summary>
         public void NextHole()
         {
+            if (HolesInRound > 0 && HoleNumber >= HolesInRound)
+            {
+                // After the last hole: a fresh round from the first tee.
+                Debug.Log($"[DISX] Round complete: {RoundStrokes} strokes, par {RoundPar}");
+                Card.Clear();
+                HoleNumber = 0;
+            }
             HoleNumber++;
             HoleName = $"Hole {HoleNumber}";
             _windSet = false;
             GenerateLayout();
-            Restart();
+            Restart(true);
         }
 
         void GenerateLayout()
         {
             if (Basket == null) return;
+            if (float.IsNaN(_basketBaseY)) _basketBaseY = Basket.localPosition.y;
+            if (HolesInRound > 0) { LayoutFromCourse(); return; }
             float dist = Random.Range(BasketDistanceRange.x, BasketDistanceRange.y);
             Vector3 basketLocal = new Vector3(Random.Range(-BasketSideRange, BasketSideRange), Basket.localPosition.y, dist);
             Basket.localPosition = basketLocal;
             Par = dist > 45f ? 4 : 3;
             _laidOut = true;
-            if (Features != null && CourseRoot != null)
-            {
-                Vector3 teeLocal = Tee != null ? CourseRoot.InverseTransformPoint(Tee.position) : Vector3.zero;
-                teeLocal.y = 0f;
-                Features.Layout(CourseRoot, teeLocal, new Vector3(basketLocal.x, 0f, basketLocal.z), Random.Range(0, int.MaxValue));
-            }
             if (Terrain != null && Terrain.Green != null)
                 Terrain.Green.localPosition = new Vector3(basketLocal.x, Terrain.Green.localPosition.y, basketLocal.z);
             if (Trees == null) return;
@@ -179,6 +196,42 @@ namespace DiscGolf.Course
             }
         }
 
+        /// <summary>Tee, basket and par from the course recipe; the shot-makers were built with the world.</summary>
+        void LayoutFromCourse()
+        {
+            var h = CurrentRecipe;
+            float Y(Vector2 p) => World.HeightAt(p.x, p.y);
+            if (Tee != null) Tee.localPosition = new Vector3(h.Tee.x, Y(h.Tee) + 0.02f, h.Tee.y);
+            Basket.localPosition = new Vector3(h.Basket.x, Y(h.Basket) + _basketBaseY, h.Basket.y);
+            Par = h.Par;
+            HoleName = $"Hole {h.Number}";
+            Area = AreaName(h.Area);
+            _laidOut = true;
+            if (Terrain != null && Terrain.Green != null)
+                Terrain.Green.localPosition = new Vector3(h.Basket.x, Terrain.Green.localPosition.y, h.Basket.y);
+            // The old stand-alone obstacle trees give way to the course's own scenery.
+            if (Trees != null) foreach (var t in Trees) if (t != null) t.gameObject.SetActive(false);
+            string lane = World.Features != null && World.Features.HoleSummaries.TryGetValue(h.Number, out var s) ? s : "";
+            Debug.Log($"[DISX] {HoleName} of {HolesInRound}: {Area}, {h.Length:0} m, par {Par}{(lane.Length > 0 ? ", " + lane : "")}");
+        }
+
+        /// <summary>The name of the place the hole plays through, for the card.</summary>
+        public string Area { get; private set; } = "";
+
+        public static string AreaName(DiscGolf.World.Area a) => a switch
+        {
+            DiscGolf.World.Area.Meadow => "Granite Meadow",
+            DiscGolf.World.Area.RedRock => "Red Rock Arches",
+            DiscGolf.World.Area.Pool => "Turquoise Pool",
+            DiscGolf.World.Area.Sequoia => "Sequoia Grove",
+            DiscGolf.World.Area.Stream => "Mossy Creek",
+            DiscGolf.World.Area.SlotCanyon => "Slot Canyon",
+            DiscGolf.World.Area.DesertRiver => "Saguaro Wash",
+            DiscGolf.World.Area.Falls => "Tiered Falls",
+            DiscGolf.World.Area.Overlook => "Lake Overlook",
+            _ => a.ToString(),
+        };
+
         bool _laidOut;
 
         bool ClearOfFeatures(Vector3 p)
@@ -188,10 +241,15 @@ namespace DiscGolf.Course
             return true;
         }
 
-        public void Restart()
+        public void Restart() => Restart(false);
+
+        /// <summary>Start the hole from its tee. <paramref name="glide"/>: the land glides you over to it (the walk to the next tee).</summary>
+        public void Restart(bool glide)
         {
             if (!_laidOut) GenerateLayout();
             _sliding = false;
+            Vector3 wasPos = CourseRoot != null ? CourseRoot.position : Vector3.zero;
+            Quaternion wasRot = CourseRoot != null ? CourseRoot.rotation : Quaternion.identity;
             if (CourseRoot != null) CourseRoot.SetPositionAndRotation(_startPos, _startRot);
             // Lay the hole out in front of where you are looking, standing at the back of the tee.
             if (CourseRoot != null && Rig != null && Basket != null && Tee != null)
@@ -200,12 +258,22 @@ namespace DiscGolf.Course
                 Vector3 throwSpot = Tee.position - toBasket * TeeStandBack;
                 Place(throwSpot, 0f, out var pos, out var rot);
                 CourseRoot.SetPositionAndRotation(pos, rot);
+                if (glide)
+                {
+                    _fromPos = wasPos; _fromRot = wasRot; _toPos = pos; _toRot = rot;
+                    CourseRoot.SetPositionAndRotation(wasPos, wasRot);
+                    _slideStartTime = Time.time + 0.2f;
+                    _slideSeconds = WalkSeconds;
+                    _sliding = true;
+                }
             }
+            _hasLastLie = false;
             Strokes = 0;
             Complete = false;
             ShotDistances.Clear(); ShotLies.Clear(); Redos = 0; _redoReady = false; _lastThrown = null;
             if (!_windSet) RollWind();
             if (_hub != null) { _hub.ClearDiscs(); _hub.UnlockThrows(); }
+            if (_sliding && _hub != null) _hub.LockThrows("walking to the tee");
             if (Terrain != null && Tee != null) Terrain.SetLie(Tee.position);
             Status = "On the tee";
             Debug.Log($"[DISX] {HoleName} start, par {Par}");
@@ -244,7 +312,29 @@ namespace DiscGolf.Course
                 return;
             }
 
+            // In the water (a pool, the creek, the river): one penalty stroke, and play again from
+            // where the last throw was made.
+            if (World != null && World.IsReady && CourseRoot != null)
+            {
+                Vector3 dl = CourseRoot.InverseTransformPoint(disc.transform.position);
+                if (World.InWater(dl.x, dl.z))
+                {
+                    Strokes++;
+                    Vector3 back = _hasLastLie ? CourseRoot.TransformPoint(_lastLieCourse) : (Tee != null ? Tee.position : disc.transform.position);
+                    var rb = disc.GetComponent<Rigidbody>();
+                    if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+                    disc.transform.position = back + Vector3.up * 0.05f;
+                    Status = $"In the water: one penalty stroke";
+                    Debug.Log($"[DISX] {HoleName}: in the water, penalty stroke (now {Strokes}), back to the last lie");
+                    if (ShotDistances.Count > 0) ShotLies[ShotLies.Count - 1] = CourseRoot.InverseTransformPoint(back);
+                    if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
+                    if (Terrain != null) Terrain.SetLie(back);
+                    MoveToLie(back);
+                    return;
+                }
+            }
             Vector3 lie = ClampToIsland(disc.transform.position);
+            if (CourseRoot != null) { _lastLieCourse = CourseRoot.InverseTransformPoint(lie); _hasLastLie = true; }
             // Keep the landed disc with the course so it slides along and marks the lie.
             if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
             if (Terrain != null) Terrain.SetLie(lie);
@@ -257,7 +347,7 @@ namespace DiscGolf.Course
             Vector3 c = Island.position;
             Vector3 flat = Vector3.ProjectOnPlane(p - c, Vector3.up);
             if (flat.magnitude > IslandRadius) flat = flat.normalized * IslandRadius;
-            return new Vector3(c.x + flat.x, c.y, c.z + flat.z);
+            return new Vector3(c.x + flat.x, p.y, c.z + flat.z);
         }
 
         /// <summary>
@@ -275,6 +365,10 @@ namespace DiscGolf.Course
             Vector3 spotFlat = new Vector3(spot.x, CourseRoot.position.y, spot.z);
             pos = rotatedPos + (player + Forward * ahead - spotFlat);
             rot = turn * CourseRoot.rotation;
+            // Stand on the ground there: the course drops (or rises) by the height of the spot.
+            Vector3 local = CourseRoot.InverseTransformPoint(spot);
+            float groundY = World != null && World.IsReady ? World.HeightAt(local.x, local.z) : local.y;
+            pos.y = _startPos.y - groundY;
         }
 
         /// <summary>
@@ -290,6 +384,7 @@ namespace DiscGolf.Course
             // Stand just behind the disc, on the line from the basket, so it is in front of you.
             Place(lie, StandBehindLie, out _toPos, out _toRot);
             _slideStartTime = Time.time + SlideDelay;
+            _slideSeconds = SlideSeconds;
             _sliding = true;
             _hub.LockThrows("moving to your lie");
 
@@ -312,7 +407,7 @@ namespace DiscGolf.Course
 
             if (_sliding && CourseRoot != null && Time.time >= _slideStartTime)
             {
-                float t = Mathf.Clamp01((Time.time - _slideStartTime) / SlideSeconds);
+                float t = Mathf.Clamp01((Time.time - _slideStartTime) / _slideSeconds);
                 float e = t * t * (3f - 2f * t);
                 CourseRoot.SetPositionAndRotation(Vector3.Lerp(_fromPos, _toPos, e), Quaternion.Slerp(_fromRot, _toRot, e));
                 if (t >= 1f) { _sliding = false; _hub.UnlockThrows(); UpdateScoreboard(); }

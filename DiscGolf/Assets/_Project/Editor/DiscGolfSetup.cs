@@ -250,6 +250,7 @@ namespace DiscGolf.EditorTools
             world.WaterfallMaterial = LandscapeBuilder.WaterfallMat;
             world.RainbowMaterial = LandscapeBuilder.RainbowMat;
             world.MistMaterial = LandscapeBuilder.MistMat;
+            world.LightShaftMaterial = LandscapeBuilder.LightShaftMat;
             Prim(PrimitiveType.Cube, "Tee Pad", course, new Vector3(0f, 0.005f, 0.6f), new Vector3(1.5f, 0.02f, 3f), mats["Concrete"]);
             var basket = BuildBasket(course, new Vector3(0f, 0f, 25f), mats);
             // Pines are obstacles to throw around.
@@ -328,6 +329,8 @@ namespace DiscGolf.EditorTools
             var features = holeGo.AddComponent<DiscGolf.World.LaneFeatures>();
             features.RockMaterial = LandscapeBuilder.LandscapeMat;
             hole.Features = features;
+            world.Features = features;
+            hole.World = world;
             // The floating scorecard with Restart, Redo and Exit.
             var card = holeGo.AddComponent<RoundCard>();
             card.Hole = hole;
