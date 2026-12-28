@@ -158,8 +158,8 @@ namespace DiscGolf.World
             var rnd = new System.Random(seed);
             float R() => (float)rnd.NextDouble();
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
-            float height = 45f + R() * 15f;
-            trunkRadius = 2.6f + R() * 0.9f;
+            float height = 72f + R() * 20f;   // giant sequoias: 70 to 90 m, the largest trees on Earth
+            trunkRadius = 3.8f + R() * 1.2f;
             const int sides = 18, rings = 14;
             float ox = R() * 20f;
             for (int k = 0; k <= rings; k++)
@@ -196,7 +196,7 @@ namespace DiscGolf.World
             var cards = new Cards
             {
                 NormalAt = p => (p - new Vector3(0f, p.y - 4f, 0f)).normalized,
-                SwayAt = p => Mathf.Pow(Mathf.Clamp01(p.y / height), 2f) * 0.25f,
+                SwayAt = p => 0f,   // trunk and limbs stand still; only the sprays move
             };
             Color sBase = new Color(0.16f, 0.25f, 0.13f), sTip = new Color(0.30f, 0.42f, 0.20f);
             for (int i = 0; i < limbs; i++)
@@ -204,7 +204,7 @@ namespace DiscGolf.World
                 float f = Mathf.Lerp(0.50f, 0.95f, Mathf.Pow(i / (float)(limbs - 1), 0.85f)) + (R() - 0.5f) * 0.04f;
                 float y = height * f;
                 float trunkR = trunkRadius * Mathf.Lerp(1f, 0.32f, Mathf.Clamp01(y / (height * 0.82f)));
-                float reach = Mathf.Lerp(8.5f, 2.5f, (f - 0.5f) / 0.45f) * (0.65f + 0.6f * R());
+                float reach = Mathf.Lerp(8.5f, 2.5f, (f - 0.5f) / 0.45f) * (0.65f + 0.6f * R()) * (height / 55f);
                 float a = spin + i * 2.39996f + (R() - 0.5f) * 0.6f;   // golden angle: no two limbs line up
                 Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 Vector3 p0 = d * trunkR * 0.7f + Vector3.up * y;

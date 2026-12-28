@@ -52,7 +52,7 @@ namespace DiscGolf.World
                     N.Add(NormalAt(p[k]));
                     bool atTip = k >= 2;
                     C.Add(atTip ? tintTip : tintBase);
-                    Sway.Add(new Vector2(SwayAt(p[k]) + (atTip ? len * 0.03f : 0f), atTip ? flutter : 0f));
+                    Sway.Add(new Vector2(SwayAt(p[k]) + (atTip ? Mathf.Min(len * 0.05f, 0.12f) : 0f), atTip ? flutter * 1.5f : 0f));
                 }
                 T.Add(i); T.Add(i + 1); T.Add(i + 2); T.Add(i); T.Add(i + 2); T.Add(i + 3);
             }
@@ -105,13 +105,13 @@ namespace DiscGolf.World
             trunk.SetVertices(v); trunk.SetColors(c); trunk.SetTriangles(t, 0); trunk.RecalculateNormals();
             Tag(trunk, true, _ => Bark);
             var sway = new Vector2[v.Count];
-            for (int i = 0; i < sway.Length; i++) sway[i] = new Vector2(Mathf.Pow(Mathf.Clamp01(v[i].y / height), 1.6f) * 0.18f, 0f);
+            // No sway on the trunk: wind moves needles, not a 12 m fir.
             trunk.uv2 = sway;
 
             var cards = new Cards
             {
                 NormalAt = p => (p - new Vector3(0f, p.y - 1.0f, 0f) + Vector3.up * 0.3f).normalized,
-                SwayAt = p => Mathf.Pow(Mathf.Clamp01(p.y / height), 1.6f) * 0.18f,
+                SwayAt = p => 0f,   // the trunk stands still; only the needle sprays move
             };
             // Each tree its own green: some bluer (firs), some yellower (pines); new growth paler.
             float hue = R(), dry = R() * 0.06f;

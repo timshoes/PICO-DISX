@@ -144,7 +144,7 @@ namespace DiscGolf.World
                         Vector3 p = at + side * sg * (gap * 0.5f + r);
                         var go = Piece("Gap Sequoia", mesh, parent, On(p, 0.5f), Quaternion.Euler(0f, R() * 360f, 0f), Vector3.one, null, false);
                         var cap = go.AddComponent<CapsuleCollider>();
-                        cap.radius = r * 0.95f; cap.height = 44f; cap.center = new Vector3(0f, 22f, 0f);
+                        cap.radius = r * 0.95f; cap.height = 80f; cap.center = new Vector3(0f, 40f, 0f);
                         Occupied.Add(p);
                     }
                     parts.Add("a gap between two giant sequoias");

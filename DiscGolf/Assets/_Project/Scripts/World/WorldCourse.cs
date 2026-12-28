@@ -457,7 +457,7 @@ namespace DiscGolf.World
             for (int i = 0; i < meshes.Length; i++) meshes[i] = Own(Shapes.Sequoia(Recipe.Seed * 3 + i + h.Number, out radii[i]));
             for (int i = 0; i < 16; i++)
             {
-                if (!SpotBeside(h, rnd, 10f, 38f, out var s)) continue;
+                if (!SpotBeside(h, rnd, 16f, 48f, out var s)) continue;
                 int m = i % meshes.Length;
                 // Stand on the lowest ground under the flared base, so no part of it hangs in the air;
                 // skip steep spots where the base would bury itself on one side.
@@ -471,8 +471,8 @@ namespace DiscGolf.World
                 Vector3 foot = Ground(s); foot.y = Mathf.Min(foot.y, lo) - 0.4f;
                 var go = Place("Giant Sequoia", parent, meshes[m], foot, (float)rnd.NextDouble() * 360f, Vector3.one, false);
                 var cap = go.AddComponent<CapsuleCollider>();
-                cap.radius = radii[m] * 0.9f; cap.height = 40f; cap.center = new Vector3(0f, 20f, 0f);
-                if (i % 4 == 0) TreeSpots.Add(go.transform.localPosition + Vector3.up * 30f);
+                cap.radius = radii[m] * 0.9f; cap.height = 80f; cap.center = new Vector3(0f, 40f, 0f);
+                if (i % 4 == 0) TreeSpots.Add(go.transform.localPosition + Vector3.up * 55f);
             }
         }
 
