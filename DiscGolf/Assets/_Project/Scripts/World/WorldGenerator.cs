@@ -128,9 +128,9 @@ namespace DiscGolf.World
             // Buttresses and gullies down the face, and a broken skyline instead of one smooth curve.
             float rid = 1f - Mathf.Abs(2f * Fbm(x * 0.028f + 7f, z * 0.028f, 2) - 1f);
             wall *= 0.78f + 0.38f * rid;
-            // Ledges: the face steps back every nine metres or so.
-            float terr = wall / 9f, fl = Mathf.Floor(terr);
-            wall = Mathf.Lerp(wall, (fl + Smooth(0.55f, 1f, terr - fl)) * 9f, 0.55f);
+            // Ledges: the face steps back every 24 metres or so (finer steps fall between the 6 m cells).
+            float terr = wall / 24f, fl = Mathf.Floor(terr);
+            wall = Mathf.Lerp(wall, (fl + Smooth(0.5f, 1f, terr - fl)) * 24f, 0.7f);
             return talus + wall + Mathf.Max(0f, d - 75f) * 0.6f;
         }
 
@@ -138,8 +138,8 @@ namespace DiscGolf.World
         float WallFootRight(float z) => Recipe.ValleyHalfWidth * 1.05f + Fbm(z * 0.006f, 8.1f, 3) * 70f;
 
         /// <summary>1 where the left granite stands, 0 in the gaps; it ends before the far end.</summary>
-        public float WallMaskLeft(float z) => Smooth(0.38f, 0.52f, Fbm(z * 0.0045f + 3f, 1.7f, 2)) * (1f - Smooth(Recipe.ValleyLength * 0.55f, Recipe.ValleyLength * 0.85f, z)) * (1f - Smooth(-60f, -200f, z));
-        public float WallMaskRight(float z) => Smooth(0.45f, 0.6f, Fbm(z * 0.006f + 9f, 4.2f, 2)) * (1f - Smooth(Recipe.ValleyLength * 0.4f, Recipe.ValleyLength * 0.7f, z)) * (1f - Smooth(-40f, -160f, z));
+        public float WallMaskLeft(float z) => Smooth(0.30f, 0.56f, Fbm(z * 0.0045f + 3f, 1.7f, 2)) * (1f - Smooth(Recipe.ValleyLength * 0.55f, Recipe.ValleyLength * 0.85f, z)) * (1f - Smooth(-60f, -200f, z));
+        public float WallMaskRight(float z) => Smooth(0.38f, 0.64f, Fbm(z * 0.006f + 9f, 4.2f, 2)) * (1f - Smooth(Recipe.ValleyLength * 0.4f, Recipe.ValleyLength * 0.7f, z)) * (1f - Smooth(-40f, -160f, z));
         public const float FarGroundY = -14f;
 
         /// <summary>Red sandstone mesas on the near left: 0..1 where the rock stands.</summary>

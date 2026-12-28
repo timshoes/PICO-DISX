@@ -72,6 +72,26 @@ namespace DiscGolf.World
                 placed++;
                 if (placed % 1500 == 0) yield return null;
             }
+            // The mown fairway is not a bare plane: short, scattered tufts along every hole, thickest
+            // near the tee and the basket where a player stands and looks down.
+            int tufts = MaxGrassClumps / 2, laid = 0;
+            for (int k = 0; k < tufts * 4 && laid < tufts; k++)
+            {
+                var h = Course.Holes[k % Course.Holes.Count];
+                float u = R(); u = u < 0.5f ? u * u * 2f : 1f - (1f - u) * (1f - u) * 2f;   // more at the ends
+                Vector2 d = h.Basket - h.Tee, sd = new Vector2(-d.y, d.x).normalized;
+                Vector2 q = h.Tee + d * u + sd * ((R() - 0.5f) * 16f);
+                if (FairwayWeight(q.x, q.y) <= 0.8f || InWater(q.x, q.y) || Vector2.Distance(q, h.Tee) < 3.2f) continue;
+                if (h.Area == Area.RedRock || h.Area == Area.SlotCanyon || h.Area == Area.DesertRiver) continue;
+                float y = HeightAt(q.x, q.y);
+                Color ground = GroundColor(q.x, q.y, y, Vector3.up, 1f);
+                var key = new Vector2Int(Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.y / cell));
+                if (!buckets.TryGetValue(key, out var b)) { b = (new List<Vector3>(), new List<Color>(), new List<int>(), new List<Vector3>()); buckets[key] = b; }
+                Color root = ground * 0.6f; root.a = 0.4f;
+                Color tip = Color.Lerp(ground * 1.2f, new Color(0.62f, 0.72f, 0.32f), 0.2f); tip.a = 1f;
+                Clump(b, new Vector3(q.x, y - 0.02f, q.y), rnd, 6, 0.09f + 0.08f * R(), 0.3f, root, tip, 0.1f);
+                laid++;
+            }
             var root2 = new GameObject("Ground Cover").transform;
             root2.SetParent(parent, false);
             foreach (var kv in buckets)

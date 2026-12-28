@@ -85,6 +85,19 @@ namespace DiscGolf.EditorTools
             }
             Shot("valley-from-tee", new Vector3(0f, 1.6f, -1.5f), new Vector3(2f, 0f, 0f));
             Shot("valley-left", new Vector3(0f, 1.6f, -1.5f), new Vector3(0f, -45f, 0f));
+            {
+                cam.transform.SetPositionAndRotation(new Vector3(0f, 1.6f, -1.5f), Quaternion.Euler(0f, -45f, 0f));
+                foreach (var px in new[] { new Vector2(780f, 650f), new Vector2(150f, 500f) })
+                {
+                    var ray = cam.ScreenPointToRay(new Vector3(px.x, px.y, 0f) * (cam.pixelWidth / 1600f));
+                    foreach (var mf in Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None))
+                    {
+                        var rr = mf.GetComponent<Renderer>();
+                        if (rr != null && rr.enabled && rr.bounds.IntersectRay(ray, out float dd) && dd < 3000f && rr.bounds.size.y > 40f)
+                            Debug.Log($"[DISX] Snapshot probe {px}: {mf.name} at {rr.bounds.center} size {rr.bounds.size} dist {dd:0}");
+                    }
+                }
+            }
             Shot("valley-right", new Vector3(0f, 1.6f, -1.5f), new Vector3(0f, 50f, 0f));
             Shot("valley-high", new Vector3(20f, 40f, -80f), new Vector3(12f, 0f, 0f));
 
