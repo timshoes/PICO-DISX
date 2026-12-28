@@ -15,7 +15,11 @@ shadows, some sun rays, but not too saturated with gold"; references in `docs/lo
 sky with white clouds, natural greens, sunlit granite walls with cool blue shade, swirling red
 slickrock, giant redwoods with light falling between them, long grass moving in waves, wildflowers,
 still pools holding the sky, waterfalls with drifting mist and a rainbow. Quiet, spacious, warm and
-alive. Realistic, not stylised. The hole 6 slot canyon is the bar everything else must meet.
+alive. Realistic, not stylised. The areas flow into one another: realistically rendered but not bound
+by real geography (Tim: "realistic, but doesn't have to be natural ... a beautiful, supernatural
+landscape that gives the player a calm experience"). Later courses may keep to one area (nine holes
+in the redwoods, nine in the desert), so the recipe should allow that; don't build it yet. Rare
+wildlife comes in Phase 5. The hole 6 slot canyon is the bar everything else must meet.
 
 ## Rules that hold throughout
 

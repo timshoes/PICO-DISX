@@ -34,6 +34,10 @@ pool edge, up a redwood, toward the sun, away from the sun. A development-only r
 and GPU frame time, draw calls, triangles, memory, world build time. Record the baseline on Quest 2
 if one is connected.
 
+**Mixing areas (Tim, 28 Dec 2026).** Redwood forest, granite valley, meadow, red slickrock, slot
+canyon, oasis and clear rivers blend into each other with smooth, believable transitions, more
+wondrous than real geography. A biome-mix field on the recipe allows single-area courses later.
+
 **Phase 1, the light.** (Changed by Tim on 28 Dec 2026: between golden hour and a bright midday, some
 shadows and some sun rays, not too saturated with gold. See `docs/look-refs`.) A clear, fairly high sun,
 about 30 to 45 degrees (chosen and tested per seed), nearly white with only a little warmth, a deep blue sky
@@ -77,7 +81,9 @@ cling, break into strands and spray, land in churned water; mist drifts with the
 real optics: only opposite the sun, about 42 degrees around the anti-solar point, only in mist,
 soft and faint, never painted across hillsides.
 
-**Phase 5, life and finish.** Distant birds, butterflies near flowers, pollen in sunbeams, light
+**Phase 5, life and finish.** Rare, gentle wildlife (Tim, 28 Dec 2026): a butterfly drifting past,
+a flock of birds crossing the sky, a squirrel in a tree, a rabbit popping its head out of a burrow.
+All made in code, seed-driven, rare enough to be a small surprise, never in the line of play. Pollen in sunbeams, light
 shafts in the redwoods and canyon. Compose each hole: foreground, middle and distant landmark from
 every tee, and somewhere worth stopping. Walk the course and fix seams, floating objects,
 repetition and dull stretches across seeds 1, 5, 9 and three random ones. Final performance pass on
