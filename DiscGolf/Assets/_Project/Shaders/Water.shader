@@ -82,7 +82,7 @@ Shader "DiscGolf/Water"
                 half foamR = _DisxWater.x > 0.0 ? _DisxWater.z : 0.7;
                 half deep = smoothstep(0.0, lerp(0.35, 0.8, clarity), i.depth);
                 half3 deepC = _Deep.rgb * lerp(half3(0.80, 0.95, 1.20), half3(0.85, 1.18, 1.0), tintR);
-                half3 bed = lerp(half3(0.34, 0.31, 0.22), _ShallowColor.rgb, 0.35);
+                half3 bed = lerp(half3(0.34, 0.31, 0.22), _ShallowColor.rgb * 1.3, 0.6);   // glacial turquoise over pale stone
                 // Caustics: the ripples focus the sun into a moving net of light on the bed.
                 float2 cp = i.positionOS.xz * 2.4;
                 half n1 = SAMPLE_TEXTURE2D(_RippleTex, sampler_RippleTex, cp + _Time.y * float2(0.05, 0.03)).r;
@@ -90,7 +90,7 @@ Shader "DiscGolf/Water"
                 half caustic = pow(saturate(1.0 - abs(n1 - n2) * 4.0), 8.0) * calm * saturate(1.0 - dist / 25.0);
                 half shallow = (1.0 - deep) * (_Shore > 0.5 ? 1.0 : 0.0);
                 bed *= 0.85 + caustic * 0.55 * saturate(sun.direction.y * 2.0);
-                half3 body = lerp(lerp(_ShallowColor.rgb, deepC, deep), bed, shallow * 0.85);
+                half3 body = lerp(lerp(_ShallowColor.rgb, deepC, deep), bed, shallow * 0.55);
                 body *= 0.85 + 0.3 * c2;
                 // Still water holds the sky: a little more reflection where it barely moves.
                 half still = saturate(1.0 - length(_Flow.xz) * 4.0);

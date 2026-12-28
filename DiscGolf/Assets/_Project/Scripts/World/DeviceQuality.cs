@@ -46,7 +46,9 @@ namespace DiscGolf.World
 
             // The PICO emulator (and any Android emulator) stays Light: it proves things run, not speed.
             if (all.Contains("emulator") || all.Contains("ranchu") || all.Contains("goldfish") || all.Contains("sdk_gphone") ||
-                all.Contains("swiftshader") || all.Contains("virgl") || all.Contains("gfxstream"))
+                all.Contains("swiftshader") || all.Contains("virgl") || all.Contains("gfxstream") ||
+                // PICO emulator 6.3 reports the Space Pro's code name ("swan_oversea_x86_64") on a PC GPU.
+                all.Contains("x86") || all.Contains("nvidia") || all.Contains("geforce") || all.Contains("radeon") || all.Contains("intel(r)"))
             { why = "emulator"; return Tier.Light; }
             if (p.StartsWith("swan") || all.Contains("space pro") || all.Contains(" swan")) { why = "PICO Space Pro"; return Tier.Ultra; }
             if (all.Contains("adreno (tm) 8")) { why = "Adreno 8xx GPU"; return Tier.Ultra; }
