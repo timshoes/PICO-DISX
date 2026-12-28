@@ -43,7 +43,7 @@ namespace DiscGolf.World
 
         [Header("Detail (scaled by device)")]
         public float CellSize = 6f;
-        public int MaxPines = 520;
+        public int MaxPines = 1050;
         [Tooltip("Distinct branch-and-needle conifers per world (each placed many times, scaled and turned).")]
         public int NearTreeVariants = 6;
         [Tooltip("Trees this close to a hole (m) are built from branches and needle sprays.")]
@@ -589,12 +589,21 @@ namespace DiscGolf.World
             {
                 float x = Mathf.Lerp(lx0, lx1, (float)_rnd.NextDouble());
                 float z = Mathf.Lerp(-120f, Recipe.ValleyLength - 20f, (float)_rnd.NextDouble());
+                // Half the trees go beside the holes, in thick stands from just off the lane outward.
+                bool besideHole = HasCourse && (i & 1) == 0;
+                if (besideHole)
+                {
+                    var hh = Course.Holes[_rnd.Next(Course.Holes.Count)];
+                    Vector2 q = Vector2.Lerp(hh.Tee, hh.Basket, Mathf.Lerp(-0.15f, 1.15f, (float)_rnd.NextDouble()))
+                        + new Vector2(hh.Direction.y, -hh.Direction.x) * ((_rnd.NextDouble() < 0.5 ? -1f : 1f) * Mathf.Lerp(Course.FairwayHalfWidth + 9f, 70f, Mathf.Pow((float)_rnd.NextDouble(), 1.6f)));
+                    x = q.x; z = q.y;
+                }
                 if (Lane(x, z) > 0.05f || Mesa(x, z) > 0.05f) continue;
                 if (HasRiver && Mathf.Abs(x - RiverX(z)) < Recipe.RiverWidth * 1.3f) continue;
                 if (HasCourse ? !PinesAllowed(x, z) : (Mathf.Abs(x) < Recipe.LaneHalfWidth + 4f && z < Recipe.LaneLength + 30f && z > -30f)) continue;
                 float h = HeightAt(x, z);
                 if (HeightAt(x + 3f, z) - HeightAt(x - 3f, z) > 2.5f || HeightAt(x, z + 3f) - HeightAt(x, z - 3f) > 2.5f) continue;
-                if (Fbm(x * 0.02f + 70f, z * 0.02f, 3) < 0.62f - Recipe.Forest * 0.25f) continue;  // groves, not an even scatter
+                if (Fbm(x * 0.02f + 70f, z * 0.02f, 3) < (besideHole ? 0.42f : 0.62f) - Recipe.Forest * 0.25f) continue;  // groves, not an even scatter
                 float s = 1.2f + (float)_rnd.NextDouble() * 1.6f;
                 float yaw = (float)_rnd.NextDouble() * 360f, stretch = 0.9f + 0.3f * (float)_rnd.NextDouble();
                 var m = Matrix4x4.TRS(new Vector3(x, h - 0.2f, z), Quaternion.Euler(0f, yaw, 0f), new Vector3(s, s * stretch, s));

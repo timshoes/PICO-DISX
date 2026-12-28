@@ -153,19 +153,38 @@ namespace DiscGolf.World
         /// A giant sequoia: a huge fluted cinnamon-red trunk with a wide buttressed foot, bare for
         /// most of its height, and rounded clumps of foliage high up. About 45 to 60 m tall.
         /// </summary>
-        public static Mesh Sequoia(int seed, out float trunkRadius)
+        public static Mesh Sequoia(int seed, out float trunkRadius) => Sequoia(seed, out trunkRadius, 0f, 0f);
+
+        /// <summary>
+        /// A giant sequoia. With a tunnel width above zero it is a drive-through tree: a tunnel that
+        /// wide and that high runs through the foot of the trunk along local x, with flat bark walls
+        /// and a roof, like the old carved trees of California.
+        /// </summary>
+        public static Mesh Sequoia(int seed, out float trunkRadius, float tunnelWidth, float tunnelHeight)
         {
             var rnd = new System.Random(seed);
             float R() => (float)rnd.NextDouble();
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             float height = 72f + R() * 20f;   // giant sequoias: 70 to 90 m, the largest trees on Earth
             trunkRadius = 3.8f + R() * 1.2f;
-            const int sides = 18, rings = 14;
+            bool tunnel = tunnelWidth > 0f;
+            int sides = tunnel ? 36 : 18;
+            const int rings = 14;
             float ox = R() * 20f;
+            // Ring heights: the usual taper; a tunnel tree first gets close rings up the tunnel.
+            var ys = new List<float>();
+            if (tunnel) for (int k = 0; k <= 5; k++) ys.Add(tunnelHeight * k / 5f);
             for (int k = 0; k <= rings; k++)
             {
-                float f = k / (float)rings;
-                float y = Mathf.Pow(f, 1.2f) * height * 0.82f;
+                float yk = Mathf.Pow(k / (float)rings, 1.2f) * height * 0.82f;
+                if (!tunnel || yk > tunnelHeight + 1.2f) ys.Add(yk);
+            }
+            float hw = tunnelWidth * 0.5f;
+            int tunnelRings = tunnel ? 6 : 0;   // rings 0 to 5 are cut by the tunnel
+            for (int k = 0; k < ys.Count; k++)
+            {
+                float y = ys[k];
+                float f = y / (height * 0.82f);
                 // Buttressed foot, then a slow taper.
                 float rr = trunkRadius * (Mathf.Lerp(1f, 0.32f, f) + 0.7f * Mathf.Pow(1f - Mathf.Clamp01(y / 4f), 2f));
                 for (int s = 0; s <= sides; s++)
@@ -173,19 +192,39 @@ namespace DiscGolf.World
                     float a = s / (float)sides * Mathf.PI * 2f;
                     // Deep vertical fluting of the bark.
                     float flute = 1f + 0.07f * Mathf.Sin(a * 9f + ox) + 0.04f * Mathf.Sin(a * 23f + ox * 2f);
-                    v.Add(new Vector3(Mathf.Cos(a) * rr * flute, y, Mathf.Sin(a) * rr * flute));
+                    var pv = new Vector3(Mathf.Cos(a) * rr * flute, y, Mathf.Sin(a) * rr * flute);
+                    // In the tunnel the trunk splits in two: each point inside the tunnel moves out to
+                    // its wall, so each half is closed by a flat face of bark.
+                    if (k < tunnelRings) { float sg = s <= sides / 2 ? 1f : -1f; if (pv.z * sg < hw) pv.z = sg * hw; }
+                    v.Add(pv);
                     float stripe = Mathf.PerlinNoise(a * 6f + ox, y * 0.08f);
                     Color bark = Color.Lerp(new Color(0.42f, 0.18f, 0.09f), new Color(0.66f, 0.33f, 0.17f), stripe);
                     bark.a = Mathf.Lerp(0.45f, 0.9f, Mathf.Clamp01(y / 6f)) * (0.85f + 0.15f * flute);
                     c.Add(bark);
                 }
             }
-            for (int k = 0; k < rings; k++)
+            for (int k = 0; k < ys.Count - 1; k++)
                 for (int s = 0; s < sides; s++)
                 {
+                    if (k < tunnelRings - 1 && s == sides / 2) continue;   // the tunnel mouth
                     int a = k * (sides + 1) + s, b = a + 1, d = a + sides + 1, e = d + 1;
                     t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e);
                 }
+            if (tunnel)
+            {
+                int W(int k, int s) => k * (sides + 1) + s;
+                void Both(int p, int q, int r) { t.Add(p); t.Add(q); t.Add(r); t.Add(p); t.Add(r); t.Add(q); }
+                // The walls: each half's flat face from one mouth to the other, ring by ring.
+                for (int k = 0; k < tunnelRings - 1; k++)
+                {
+                    Both(W(k, 0), W(k + 1, 0), W(k, sides / 2)); Both(W(k, sides / 2), W(k + 1, 0), W(k + 1, sides / 2));
+                    Both(W(k, sides), W(k, sides / 2 + 1), W(k + 1, sides)); Both(W(k, sides / 2 + 1), W(k + 1, sides / 2 + 1), W(k + 1, sides));
+                }
+                // The roof, and the bark over the mouth on the +x side up to the first whole ring.
+                int top = tunnelRings - 1;
+                Both(W(top, 0), W(top, sides / 2), W(top, sides)); Both(W(top, sides / 2), W(top, sides / 2 + 1), W(top, sides));
+                Both(W(top, sides), W(top + 1, sides), W(top, 0));
+            }
             // The crown, as on a real giant sequoia: a bare trunk to half height, then thick, uneven
             // limbs that leave the trunk almost level and turn up at the ends, each carrying a few
             // flat-bottomed pads of foliage. Gaps between the limbs show sky, and the outline is ragged.

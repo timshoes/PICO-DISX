@@ -107,10 +107,33 @@ namespace DiscGolf.World
                 float edge = Course.FairwayHalfWidth * 0.75f;
                 var trail = new List<Vector2>();
                 Vector2 from = h.Tee - h.Direction * 1.6f + side * 1.15f, to = h.Basket - h.Direction * 4f + side * 3f;
-                var mid = Meander(h.Tee + h.Direction * 16f + side * edge, to + side * edge * 0.6f, 3.2f, 2.7f, i * 1.7f + 0.4f, 1.4f);
-                trail.Add(from); trail.Add(h.Tee + h.Direction * 1.2f + side * 1.5f); trail.Add(h.Tee + h.Direction * 7f + side * (edge * 0.55f)); trail.AddRange(mid); trail.Add(to);
+                trail.Add(from); trail.Add(h.Tee + h.Direction * 1.2f + side * 1.5f); trail.Add(h.Tee + h.Direction * 7f + side * (edge * 0.55f));
+                if (Features != null && Features.TrailThrough.TryGetValue(h.Number, out var through))
+                {
+                    // Through the drive-through tree: straight in one mouth and out the other.
+                    Vector2 c = new Vector2(through.x, through.z);
+                    Vector2 tin = c - h.Direction * 14f, tout = c + h.Direction * 14f;
+                    trail.AddRange(Meander(h.Tee + h.Direction * 16f + side * edge, tin, 2.4f, 1.6f, i * 1.7f + 0.4f, 1.4f));
+                    for (int s = 0; s <= 14; s++) trail.Add(Vector2.Lerp(tin, tout, s / 14f));
+                    trail.AddRange(Meander(tout + h.Direction * 2f, to + side * edge * 0.6f, 2.4f, 1.6f, i * 2.3f, 1.4f));
+                }
+                else trail.AddRange(Meander(h.Tee + h.Direction * 16f + side * edge, to + side * edge * 0.6f, 3.2f, 2.7f, i * 1.7f + 0.4f, 1.4f));
+                trail.Add(to);
                 Ribbon("Trail " + (i + 1), root, Smooth(trail), 1.1f, sandy);
             }
+        }
+
+        /// <summary>On the stretch of trail through a drive-through tree (kept clear of plants).</summary>
+        bool OnTunnelTrail(float x, float z)
+        {
+            if (Features == null) return false;
+            foreach (var kv in Features.TrailThrough)
+            {
+                if (kv.Key < 1 || kv.Key > Course.Holes.Count) continue;
+                Vector2 d = Course.Holes[kv.Key - 1].Direction, c = new Vector2(kv.Value.x, kv.Value.z), p = new Vector2(x, z) - c;
+                if (Mathf.Abs(Vector2.Dot(p, d)) < 16f && Mathf.Abs(Vector2.Dot(p, new Vector2(d.y, -d.x))) < 3f) return true;
+            }
+            return false;
         }
 
         static List<Vector2> Smooth(List<Vector2> pts)
@@ -195,6 +218,7 @@ namespace DiscGolf.World
                 // Drifts: clumped by a noise field, densest just off the lane edge.
                 float drift = Mathf.PerlinNoise(x * 0.05f + 17f, z * 0.05f);
                 if (drift < 0.48f || R() > Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(10f, 55f, dist))) continue;
+                if (OnTunnelTrail(x, z)) continue;
                 float y = HeightAt(x, z);
                 if (Mathf.Abs(HeightAt(x + 1f, z) - HeightAt(x - 1f, z)) > 1.0f) continue;   // not on cliffs
                 bool sandy = Sandy(hole);
@@ -241,7 +265,7 @@ namespace DiscGolf.World
                     for (int k = 0; k < n; k++)
                     {
                         Vector2 p = c + new Vector2(R() - 0.5f, R() - 0.5f) * 4f;
-                        if (Vector2.Distance(p, h.Tee) < 4f) continue;
+                        if (Vector2.Distance(p, h.Tee) < 4f || OnTunnelTrail(p.x, p.y)) continue;
                         Mesh mesh = Sandy(h) ? shrubsSage[rnd.Next(3)] : (shady && R() < 0.5f ? ferns[rnd.Next(3)] : shrubsGreen[rnd.Next(3)]);
                         float s = 0.8f + 0.7f * R();
                         var m = Matrix4x4.TRS(new Vector3(p.x, HeightAt(p.x, p.y) - 0.05f, p.y), Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(s, s * (0.8f + 0.4f * R()), s));

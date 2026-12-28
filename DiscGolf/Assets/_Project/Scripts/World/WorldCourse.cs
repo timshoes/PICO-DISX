@@ -91,6 +91,21 @@ namespace DiscGolf.World
 
         Vector2 PoolCentre(HoleRecipe h) => Vector2.Lerp(h.Tee, h.Basket, 0.64f);
         const float PoolRadius = 8.5f;
+        // The pool hole's river: 14 m of turquoise water across the lane, fed by the fall.
+        const float PoolRiverHalf = 7f, PoolRiverReach = 90f;
+        float PoolRiverMeander(float u) => 5f * Mathf.Sin(u / 17f) + 2f * Mathf.Sin(u / 6.5f);
+        void PoolRiverAt(HoleRecipe h, Vector2 p, out float u, out float w)
+        {
+            Vector2 c = PoolCentre(h);
+            u = Vector2.Dot(p - c, Side(h));
+            w = Vector2.Dot(p - c, h.Direction) - PoolRiverMeander(u);
+        }
+        /// <summary>The rock the fall pours from, on the far bank upstream of the lane.</summary>
+        Vector2 PoolFallRock(HoleRecipe h)
+        {
+            float u = h.FeatureSide * 20f;
+            return PoolCentre(h) + Side(h) * u + h.Direction * (PoolRiverMeander(u) + PoolRiverHalf + 7f);
+        }
         Vector2 Side(HoleRecipe h) => new Vector2(h.Direction.y, -h.Direction.x);  // to the right of the line
         Vector2 FallsKnoll(HoleRecipe h) => h.Basket + Side(h) * (h.FeatureSide * 24f) + h.Direction * 8f;
         Vector2 FallsPool(HoleRecipe h) => h.Basket + Side(h) * (h.FeatureSide * 11f) + h.Direction * 3f;
@@ -122,11 +137,14 @@ namespace DiscGolf.World
                 {
                     case Area.Pool:
                     {
-                        float d = Vector2.Distance(p, PoolCentre(hole));
-                        h = Mathf.Min(h, Mathf.Lerp(-2.4f, h, Smooth(PoolRadius * 0.55f, PoolRadius * 1.3f, d)));
-                        // The rock the fall pours from, beside the pool.
-                        Vector2 k = PoolCentre(hole) + Side(hole) * (hole.FeatureSide * (PoolRadius + 5f));
-                        h += 2.5f * (1f - Smooth(3f, 10f, Vector2.Distance(p, k))) * riverClear * OtherLanesClear(hole, x, z);
+                        PoolRiverAt(hole, p, out float ru, out float rw);
+                        float reach = 1f - Smooth(PoolRiverReach - 12f, PoolRiverReach + 6f, Mathf.Abs(ru));
+                        h = Mathf.Lerp(h, Mathf.Min(h, Mathf.Lerp(-2.6f, h, Smooth(PoolRiverHalf * 0.7f, PoolRiverHalf * 1.35f, Mathf.Abs(rw)))), reach);
+                        // The rock the fall pours from, on the far bank.
+                        Vector2 k = PoolFallRock(hole);
+                        h += 4f * (1f - Smooth(4f, 12f, Vector2.Distance(p, k))) * riverClear * OtherLanesClear(hole, x, z);
+                        // The tee stands on a rise above the river, so the whole crossing is in view.
+                        h += 3.5f * (1f - Smooth(6f, 20f, Vector2.Distance(p, hole.Tee))) * OtherLanesClear(hole, x, z);
                         break;
                     }
                     case Area.Falls:
@@ -201,7 +219,7 @@ namespace DiscGolf.World
                 Vector2 p2 = new Vector2(x, z);
                 float rockW = 0f;
                 if (hole.Area == Area.Pool)
-                    rockW = 1f - Smooth(6f, 11f, Vector2.Distance(p2, PoolCentre(hole) + Side(hole) * (hole.FeatureSide * (PoolRadius + 5f))));
+                    rockW = 1f - Smooth(7f, 12f, Vector2.Distance(p2, PoolFallRock(hole)));
                 else if (hole.Area == Area.Falls)
                     rockW = 1f - Smooth(12f, 17f, Vector2.Distance(p2, FallsKnoll(hole)));
                 if (rockW > 0f)
@@ -229,7 +247,7 @@ namespace DiscGolf.World
             if (!HasCourse) return false;
             foreach (var h in Course.Holes)
             {
-                if (h.Area == Area.Pool && Vector2.Distance(p, PoolCentre(h)) < PoolRadius * 0.95f) return true;
+                if (h.Area == Area.Pool) { PoolRiverAt(h, p, out float ru, out float rw); if (Mathf.Abs(ru) < PoolRiverReach - 8f && Mathf.Abs(rw) < PoolRiverHalf * 0.95f) return true; }
                 if (h.Area == Area.Falls && Vector2.Distance(p, FallsPool(h)) < 5.6f) return true;
                 if (h.Area == Area.Stream)
                 {
@@ -428,26 +446,51 @@ namespace DiscGolf.World
 
         void Pool(Transform parent, HoleRecipe h, System.Random rnd)
         {
-            Vector2 c = PoolCentre(h);
-            Water(parent, "Turquoise Pool", c, PoolRadius * 1.15f, -0.55f, true);
-            // The fall: off the rock beside the pool, a sheet down its face into the water.
-            Vector2 k = c + Side(h) * (h.FeatureSide * (PoolRadius + 5f));
-            var lip = Vector2.MoveTowards(k, c, 4.2f);
-            var from = Ground(lip) + Vector3.up * 4.4f;
-            var to = new Vector3(Vector2.Lerp(k, c, 0.55f).x, -0.5f, Vector2.Lerp(k, c, 0.55f).y);
-            LocalFall(parent, from, to, 3.6f, h.Number);
-            // The rock itself: a big weathered granite block the fall spills over.
-            var block = Recipe.Granite * 0.86f + new Color(0.01f, 0.04f, 0.01f);
-            Place("Fall Rock", parent, Own(Shapes.Boulder(rnd.Next(), block)), Ground(k, 0.6f), (float)rnd.NextDouble() * 360f, new Vector3(11f, 13f, 10f), true);
-            // Mossy rocks around the rim.
-            var mossy = Recipe.Granite * 0.75f + new Color(0.02f, 0.10f, 0.02f);
-            for (int i = 0; i < 9; i++)
+            Vector2 c = PoolCentre(h), dir = h.Direction, side = Side(h);
+            // A wide turquoise river across the lane: a ribbon of water that winds in from the fall
+            // and on out of sight. A disc in it is lost (a stroke, and play from the bank).
+            Water(parent, "River Mouth", c, 0.5f, -3f, true);   // makes the turquoise material
+            var verts = new List<Vector3>(); var cols = new List<Color>(); var norms = new List<Vector3>(); var tris = new List<int>();
+            float[] across = { -1.12f, -0.75f, 0f, 0.75f, 1.12f };
+            int row = 0;
+            for (float u = -PoolRiverReach; u <= PoolRiverReach; u += 3f, row++)
             {
-                float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
-                Vector2 s = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * PoolRadius * (1.05f + 0.25f * (float)rnd.NextDouble());
-                if (FairwayWeight(s.x, s.y) > 0.6f && Vector2.Distance(s, h.Tee + (h.Basket - h.Tee) * 0.64f) < PoolRadius * 0.9f) continue;
-                float sz = 0.9f + (float)rnd.NextDouble() * 1.6f;
-                Place("Pool Rock", parent, Own(Shapes.Boulder(rnd.Next(), mossy)), Ground(s, sz * 0.2f), (float)rnd.NextDouble() * 360f, new Vector3(sz * 1.4f, sz, sz * 1.2f), true);
+                Vector2 mid = c + side * u + dir * PoolRiverMeander(u);
+                foreach (float a in across)
+                {
+                    Vector2 q = mid + dir * (a * PoolRiverHalf);
+                    verts.Add(new Vector3(q.x, -0.55f, q.y)); norms.Add(Vector3.up);
+                    float depth = 1f - Mathf.Abs(a) / 1.12f;   // white mid-stream, black at the banks
+                    cols.Add(new Color(depth, depth, depth, 1f));
+                }
+                if (row > 0)
+                {
+                    int b = (row - 1) * across.Length, k2 = row * across.Length;
+                    for (int j = 0; j < across.Length - 1; j++) tris.AddRange(new[] { b + j, b + j + 1, k2 + j, b + j + 1, k2 + j + 1, k2 + j });
+                }
+            }
+            var river = Own(new Mesh { name = "Turquoise River" });
+            river.SetVertices(verts); river.SetNormals(norms); river.SetColors(cols); river.SetTriangles(tris, 0); river.RecalculateBounds();
+            AddMesh("Turquoise River", parent, river, _poolMaterial != null ? _poolMaterial : WaterMaterial, false, false);
+            // The fall: off the rock on the far bank, a sheet down its face into the river.
+            Vector2 k = PoolFallRock(h);
+            Vector2 riverAtK = c + side * Vector2.Dot(k - c, side) + dir * PoolRiverMeander(Vector2.Dot(k - c, side));
+            var lip = Vector2.MoveTowards(k, riverAtK, 4.5f);
+            var from = Ground(lip) + Vector3.up * 5.5f;
+            var to = new Vector3(Vector2.Lerp(lip, riverAtK, 0.6f).x, -0.5f, Vector2.Lerp(lip, riverAtK, 0.6f).y);
+            LocalFall(parent, from, to, 4.2f, h.Number);
+            var block = Recipe.Granite * 0.86f + new Color(0.01f, 0.04f, 0.01f);
+            Place("Fall Rock", parent, Own(Shapes.Boulder(rnd.Next(), block)), Ground(k, 0.6f), (float)rnd.NextDouble() * 360f, new Vector3(13f, 15f, 11f), true);
+            // Mossy boulders along both banks, off the lane.
+            var mossy = Recipe.Granite * 0.75f + new Color(0.02f, 0.10f, 0.02f);
+            for (int i = 0; i < 22; i++)
+            {
+                float u = Mathf.Lerp(-PoolRiverReach + 10f, PoolRiverReach - 10f, (float)rnd.NextDouble());
+                if (Mathf.Abs(u) < Course.FairwayHalfWidth + 3f) continue;
+                float bank = (rnd.NextDouble() < 0.5 ? -1f : 1f) * PoolRiverHalf * (1.0f + 0.25f * (float)rnd.NextDouble());
+                Vector2 s = c + side * u + dir * (PoolRiverMeander(u) + bank);
+                float sz = 0.9f + (float)rnd.NextDouble() * 1.8f;
+                Place("River Rock", parent, Own(Shapes.Boulder(rnd.Next(), mossy)), Ground(s, sz * 0.25f), (float)rnd.NextDouble() * 360f, new Vector3(sz * 1.4f, sz, sz * 1.2f), true);
             }
         }
 

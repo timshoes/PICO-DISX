@@ -18,6 +18,8 @@ namespace DiscGolf.World
 
         /// <summary>Course-space spots taken by features this hole (for keeping trees apart).</summary>
         public readonly List<Vector3> Occupied = new List<Vector3>();
+        /// <summary>Where a hole's walking trail must pass through a feature (a drive-through tree), by hole number.</summary>
+        public readonly Dictionary<int, Vector3> TrailThrough = new Dictionary<int, Vector3>();
         /// <summary>A short description of the hole's features, for the log and the card.</summary>
         public string Summary { get; private set; } = "";
 
@@ -57,6 +59,7 @@ namespace DiscGolf.World
             _meshes.Clear();
             Occupied.Clear();
             HoleSummaries.Clear();
+            TrailThrough.Clear();
         }
 
         /// <summary>What each hole's lane holds, by hole number (for the log and the card).</summary>
@@ -89,25 +92,25 @@ namespace DiscGolf.World
                     // A round rock window: in the pool hole it stands in the water, so the shot is
                     // through the hole and over the pool.
                     if (hole.Area == Area.Pool) t = 0.64f;
-                    float span = 2.5f + R() * 0.8f;
+                    // Over the river it is a great sandstone fin, a window you could sail a boat through.
+                    bool grand = hole.Area == Area.Pool;
+                    float span = grand ? 6.5f + R() * 1.2f : 2.5f + R() * 0.8f;
+                    float g = span / 2.9f;   // the fin scales with its window
                     Vector3 at = tee + dir * (len * t) + side * ((R() - 0.5f) * 1.2f);
-                    Piece("Rock Window", Shapes.Arch(rnd.Next(), span, 1.3f + R() * 0.5f, Sandstone, true), parent, On(at, 0.3f), face * Quaternion.Euler(0f, (R() - 0.5f) * 14f, 0f), Vector3.one, null);
+                    Piece("Rock Window", Shapes.Arch(rnd.Next(), span, (1.3f + R() * 0.5f) * (grand ? 1.6f : 1f), Sandstone, true), parent, On(at, 0.3f), face * Quaternion.Euler(0f, (R() - 0.5f) * 14f, 0f), Vector3.one, null);
                     // The window is a hole worn through a fin of rock, not a ring on its own: rock
                     // walls run out from both sides of it and a mass of rock sits on top, so the clean
                     // line is through the hole and a miss must go round the end of the fin.
                     for (int w = -1; w <= 1; w += 2)
                     {
-                        // Over the pool a wall on the open side would knock misses into the water: there the
-                        // fin only runs into the fall rock.
-                        if (hole.Area == Area.Pool && w != (hole.FeatureSide >= 0f ? 1 : -1)) continue;
-                        float wl = 3.4f + R() * 2.2f, wh = span * (4.0f + 0.6f * R());
+                        float wl = (3.4f + R() * 2.2f) * Mathf.Min(g, 1.4f), wh = span * (grand ? 3.2f + 0.5f * R() : 4.0f + 0.6f * R());
                         Vector3 wAt = at + side * w * (span * 1.05f + wl * 0.42f) - dir * (R() - 0.5f) * 0.6f;
-                        Piece("Rock Window Wall", Shapes.Boulder(rnd.Next(), Sandstone * (0.92f + 0.1f * R())), parent, On(wAt, -wh * 0.3f), face * Quaternion.Euler(0f, (R() - 0.5f) * 20f, 0f), new Vector3(wl, wh, 2.0f + R() * 0.8f), null);
-                        Piece("Rock Window Wall", Shapes.Boulder(rnd.Next(), Sandstone * (0.88f + 0.1f * R())), parent, On(wAt + side * w * wl * 0.55f, -wh * 0.18f), face * Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(wl * 0.7f, wh * 0.7f, 1.8f + R() * 0.6f), null);
+                        Piece("Rock Window Wall", Shapes.Boulder(rnd.Next(), Sandstone * (0.92f + 0.1f * R())), parent, On(wAt, -wh * 0.3f), face * Quaternion.Euler(0f, (R() - 0.5f) * 20f, 0f), new Vector3(wl, wh, (2.0f + R() * 0.8f) * g), null);
+                        Piece("Rock Window Wall", Shapes.Boulder(rnd.Next(), Sandstone * (0.88f + 0.1f * R())), parent, On(wAt + side * w * wl * 0.55f, -wh * 0.18f), face * Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(wl * 0.7f, wh * 0.7f, (1.8f + R() * 0.6f) * g), null);
                     }
-                    Piece("Rock Window Cap", Shapes.Boulder(rnd.Next(), Sandstone * 0.95f), parent, On(at, 0f) + Vector3.up * (span * 2.35f), face, new Vector3(span * 3.2f, span * 1.1f, 2.4f), null);
+                    Piece("Rock Window Cap", Shapes.Boulder(rnd.Next(), Sandstone * 0.95f), parent, On(at, 0f) + Vector3.up * (span * 2.35f), face, new Vector3(span * 3.2f, span * 1.1f, 2.4f * g), null);
                     Occupied.Add(at);
-                    parts.Add(hole.Area == Area.Pool ? "a rock window over the pool" : "a round rock window to thread");
+                    parts.Add(hole.Area == Area.Pool ? "a great rock window over the river" : "a round rock window to thread");
                     break;
                 }
                 case Centrepiece.Tunnel:
@@ -138,13 +141,39 @@ namespace DiscGolf.World
                     // Two giant sequoias either side of the line: a five metre gap to thread.
                     float gap = 5f + R() * 1.5f;
                     Vector3 at = tee + dir * (len * t);
+                    // The one on the walking trail's side is the giant of the grove, with a tunnel cut
+                    // through its foot that the trail walks through.
+                    float trailSide = hole.FeatureSide != 0f ? -Mathf.Sign(hole.FeatureSide) : 1f;
                     foreach (float sg in new[] { -1f, 1f })
                     {
-                        var mesh = Shapes.Sequoia(rnd.Next(), out float r);
-                        Vector3 p = at + side * sg * (gap * 0.5f + r);
-                        var go = Piece("Gap Sequoia", mesh, parent, On(p, 0.5f), Quaternion.Euler(0f, R() * 360f, 0f), Vector3.one, null, false);
-                        var cap = go.AddComponent<CapsuleCollider>();
-                        cap.radius = r * 0.95f; cap.height = 80f; cap.center = new Vector3(0f, 40f, 0f);
+                        bool drive = Mathf.Approximately(sg, trailSide);
+                        const float tunnelW = 3.6f, tunnelH = 4.6f, giant = 1.35f;
+                        var mesh = drive ? Shapes.Sequoia(rnd.Next(), out float r, tunnelW / giant, tunnelH / giant) : Shapes.Sequoia(rnd.Next(), out r);
+                        float scale = drive ? giant : 1f;
+                        Vector3 p = at + side * sg * (gap * 0.5f + r * scale);
+                        // The tunnel (local x) runs along the lane.
+                        Quaternion rot = drive ? Quaternion.LookRotation(Vector3.Cross(dir, Vector3.up), Vector3.up) : Quaternion.Euler(0f, R() * 360f, 0f);
+                        var go = Piece(drive ? "Tunnel Sequoia" : "Gap Sequoia", mesh, parent, On(p, 0.5f), rot, Vector3.one * scale, null, false);
+                        if (drive)
+                        {
+                            // Solid either side of the tunnel and above it; open through it.
+                            float rb = r * 1.5f;
+                            foreach (float zs in new[] { -1f, 1f })
+                            {
+                                var b = go.AddComponent<BoxCollider>();
+                                float inner = tunnelW * 0.5f / scale;
+                                b.center = new Vector3(0f, 3f, zs * (inner + (rb - inner) * 0.5f));
+                                b.size = new Vector3(rb * 1.6f, 6f, rb - inner);
+                            }
+                            var roof = go.AddComponent<CapsuleCollider>();
+                            roof.radius = r * 0.95f; roof.height = 76f; roof.center = new Vector3(0f, tunnelH / scale + 38f + 0.3f, 0f);
+                            TrailThrough[hole.Number] = p;
+                        }
+                        else
+                        {
+                            var cap = go.AddComponent<CapsuleCollider>();
+                            cap.radius = r * 0.95f; cap.height = 80f; cap.center = new Vector3(0f, 40f, 0f);
+                        }
                         Occupied.Add(p);
                     }
                     parts.Add("a gap between two giant sequoias");
