@@ -97,6 +97,19 @@ namespace DiscGolf.World
         Vector2 CreekCentre(HoleRecipe h) => Vector2.Lerp(h.Tee, h.Basket, 0.5f);
         float CreekMeander(float u) => 4f * Mathf.Sin(u / 9f) + 1.5f * Mathf.Sin(u / 3.7f + 1f);
 
+        /// <summary>0 on another hole's fairway, 1 well clear of it: one hole's rock never stands in the next one's lane.</summary>
+        float OtherLanesClear(HoleRecipe own, float x, float z)
+        {
+            float clear = 1f, half = Course.FairwayHalfWidth;
+            foreach (var o in Course.Holes)
+            {
+                if (o == own) continue;
+                float d = CourseRecipe.DistanceToFairway(o, x, z, out _);
+                clear = Mathf.Min(clear, Smooth(half + 2f, half + 20f, d));
+            }
+            return clear;
+        }
+
         /// <summary>Carve and raise the land for each hole's area: pools, the creek, the falls knoll.</summary>
         float SculptCourse(float x, float z, float h)
         {
@@ -113,14 +126,14 @@ namespace DiscGolf.World
                         h = Mathf.Min(h, Mathf.Lerp(-2.4f, h, Smooth(PoolRadius * 0.55f, PoolRadius * 1.3f, d)));
                         // The rock the fall pours from, beside the pool.
                         Vector2 k = PoolCentre(hole) + Side(hole) * (hole.FeatureSide * (PoolRadius + 5f));
-                        h += 2.5f * (1f - Smooth(3f, 10f, Vector2.Distance(p, k))) * riverClear;
+                        h += 2.5f * (1f - Smooth(3f, 10f, Vector2.Distance(p, k))) * riverClear * OtherLanesClear(hole, x, z);
                         break;
                     }
                     case Area.Falls:
                     {
                         // A stepped granite knoll behind the green, three ledges high.
                         float dk = Vector2.Distance(p, FallsKnoll(hole));
-                        float rise = 15f * (1f - Smooth(5f, 16f, dk)) * riverClear;
+                        float rise = 15f * (1f - Smooth(5f, 16f, dk)) * riverClear * OtherLanesClear(hole, x, z);
                         float step = rise / 5f;
                         rise = (Mathf.Floor(step) + Smooth(0.75f, 1f, step - Mathf.Floor(step))) * 5f;
                         h += rise;
@@ -258,6 +271,23 @@ namespace DiscGolf.World
                     if (!InWater(p.x, p.z)) break;
                 }
                 p -= d / Mathf.Max(len, 1e-3f) * 1.5f;  // a step back onto the bank
+                // In again from the same bank: never a loop. Like a drop zone, the next throw is from
+                // the far side, on the line to the basket.
+                Vector3 fromFlat = from; fromFlat.y = p.y;
+                var hole = holeNumber >= 1 && holeNumber <= Course.Holes.Count ? Course.Holes[holeNumber - 1] : null;
+                if (hole != null && Vector3.Distance(fromFlat, p) < 4f)
+                {
+                    Vector3 toB = new Vector3(hole.Basket.x - rest.x, 0f, hole.Basket.y - rest.z);
+                    float lb = toB.magnitude;
+                    if (lb > 1f)
+                    {
+                        toB /= lb;
+                        Vector3 q = rest;
+                        for (float s = 0f; s < lb; s += 0.5f) { q = rest + toB * s; if (!InWater(q.x, q.z)) break; }
+                        q += toB * 2f;
+                        if (!InWater(q.x, q.z)) return Clear(OnGround(q), holeNumber);
+                    }
+                }
                 return Clear(OnGround(p), holeNumber);
             }
             Vector3 g = OnGround(rest);
@@ -607,11 +637,11 @@ namespace DiscGolf.World
             if (turquoise && _poolMaterial == null && WaterMaterial != null)
             {
                 _poolMaterial = new Material(WaterMaterial) { name = "Turquoise Water" };
-                if (_poolMaterial.HasProperty("_Deep")) _poolMaterial.SetColor("_Deep", new Color(0.02f, 0.42f, 0.44f));
-                if (_poolMaterial.HasProperty("_SkyColor")) _poolMaterial.SetColor("_SkyColor", new Color(0.55f, 0.88f, 0.86f));
+                if (_poolMaterial.HasProperty("_Deep")) _poolMaterial.SetColor("_Deep", new Color(0.01f, 0.24f, 0.28f));
+                if (_poolMaterial.HasProperty("_SkyColor")) _poolMaterial.SetColor("_SkyColor", new Color(0.40f, 0.66f, 0.70f));
                 if (_poolMaterial.HasProperty("_Flow")) _poolMaterial.SetVector("_Flow", new Vector4(0.05f, 0.08f, 0f, 0f));
                 if (_poolMaterial.HasProperty("_Shore")) _poolMaterial.SetFloat("_Shore", 1f);
-                if (_poolMaterial.HasProperty("_ShallowColor")) _poolMaterial.SetColor("_ShallowColor", new Color(0.42f, 0.60f, 0.50f));
+                if (_poolMaterial.HasProperty("_ShallowColor")) _poolMaterial.SetColor("_ShallowColor", new Color(0.30f, 0.50f, 0.40f));
             }
             const int seg = 28;
             var v = new List<Vector3> { new Vector3(centre.x, y, centre.y) };

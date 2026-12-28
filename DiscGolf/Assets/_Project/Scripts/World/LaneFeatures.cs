@@ -92,6 +92,20 @@ namespace DiscGolf.World
                     float span = 2.5f + R() * 0.8f;
                     Vector3 at = tee + dir * (len * t) + side * ((R() - 0.5f) * 1.2f);
                     Piece("Rock Window", Shapes.Arch(rnd.Next(), span, 1.3f + R() * 0.5f, Sandstone, true), parent, On(at, 0.3f), face * Quaternion.Euler(0f, (R() - 0.5f) * 14f, 0f), Vector3.one, null);
+                    // The window is a hole worn through a fin of rock, not a ring on its own: rock
+                    // walls run out from both sides of it and a mass of rock sits on top, so the clean
+                    // line is through the hole and a miss must go round the end of the fin.
+                    for (int w = -1; w <= 1; w += 2)
+                    {
+                        // Over the pool a wall on the open side would knock misses into the water: there the
+                        // fin only runs into the fall rock.
+                        if (hole.Area == Area.Pool && w != (hole.FeatureSide >= 0f ? 1 : -1)) continue;
+                        float wl = 3.4f + R() * 2.2f, wh = span * (4.0f + 0.6f * R());
+                        Vector3 wAt = at + side * w * (span * 1.05f + wl * 0.42f) - dir * (R() - 0.5f) * 0.6f;
+                        Piece("Rock Window Wall", Shapes.Boulder(rnd.Next(), Sandstone * (0.92f + 0.1f * R())), parent, On(wAt, -wh * 0.3f), face * Quaternion.Euler(0f, (R() - 0.5f) * 20f, 0f), new Vector3(wl, wh, 2.0f + R() * 0.8f), null);
+                        Piece("Rock Window Wall", Shapes.Boulder(rnd.Next(), Sandstone * (0.88f + 0.1f * R())), parent, On(wAt + side * w * wl * 0.55f, -wh * 0.18f), face * Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(wl * 0.7f, wh * 0.7f, 1.8f + R() * 0.6f), null);
+                    }
+                    Piece("Rock Window Cap", Shapes.Boulder(rnd.Next(), Sandstone * 0.95f), parent, On(at, 0f) + Vector3.up * (span * 2.35f), face, new Vector3(span * 3.2f, span * 1.1f, 2.4f), null);
                     Occupied.Add(at);
                     parts.Add(hole.Area == Area.Pool ? "a rock window over the pool" : "a round rock window to thread");
                     break;

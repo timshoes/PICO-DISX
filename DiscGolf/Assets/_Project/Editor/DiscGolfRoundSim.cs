@@ -55,6 +55,12 @@ namespace DiscGolf.EditorTools
                     basket.transform.position = B;
                     Physics.SyncTransforms();
                     Vector3 lie = space.TransformPoint(new Vector3(h.Tee.x, world.HeightAt(h.Tee.x, h.Tee.y), h.Tee.y));
+                    if (System.Environment.GetEnvironmentVariable("DISX_TRACE") == h.Number.ToString())
+                    {
+                        var prof = new StringBuilder();
+                        for (int s = 0; s <= 20; s++) { var q = Vector2.Lerp(h.Tee, h.Basket, s / 20f); prof.Append($"{world.HeightAt(q.x, q.y):0.0} "); }
+                        Debug.Log($"[DISX] Trace hole {h.Number} ground along the line: {prof} area {h.Area}");
+                    }
                     int strokes = 0;
                     bool holed = false;
                     while (strokes < 12 && !holed)
@@ -68,6 +74,7 @@ namespace DiscGolf.EditorTools
                         Vector3 next = world.PlayableLie(space.InverseTransformPoint(rest), space.InverseTransformPoint(lie), h.Number, out var rule);
                         if (rule == WorldGenerator.LieRule.Water) { strokes++; water++; }
                         if (rule == WorldGenerator.LieRule.Unplayable) relief++;
+                        if (System.Environment.GetEnvironmentVariable("DISX_TRACE") == h.Number.ToString()) Debug.Log($"[DISX] Trace hole {h.Number} stroke {strokes}: from {space.InverseTransformPoint(lie)} rest {space.InverseTransformPoint(rest)} rule {rule} next {next} basket {h.Basket}");
                         lie = space.TransformPoint(next);
                     }
                     if (!holed) problems++;
