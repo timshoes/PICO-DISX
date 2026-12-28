@@ -91,6 +91,10 @@ namespace DiscGolf.Course
             _pinchWasClosed = true;
             Say("Turn toward where you'd like to play,\nthen pinch or pull a trigger");
             Debug.Log("[DISX] Arrival: room ready, choose a direction");
+            // Automated performance runs (development builds, with a disx_autoplay file put there by adb):
+            // go straight into the valley, nobody needs to pinch.
+            if (Debug.isDebugBuild && System.IO.File.Exists(System.IO.Path.Combine(Application.persistentDataPath, "disx_autoplay")))
+                StartCoroutine(Reveal());
         }
 
         void Update()

@@ -92,7 +92,7 @@ Shader "DiscGolf/Foliage"
                 // Sharpen the coverage so alpha to coverage gives crisp but smooth edges.
                 half a = saturate((tex.a - _Cutoff) / max(fwidth(tex.a), 1e-4) + 0.5);
                 clip(tex.a - _Cutoff * 0.5);   // also without MSAA (editor views)
-                half3 tint = i.color.rgb * 1.5;   // the colour gain (a material float here read as zero on the GPU)
+                half3 tint = i.color.rgb * _ColourDepth;
                 half tl = dot(tint, half3(0.3, 0.55, 0.15));
                 tint = lerp(tl.xxx, tint, 0.7);
                 half3 albedo = tint * tex.rgb * 1.35;
@@ -106,7 +106,7 @@ Shader "DiscGolf/Foliage"
                 half inside = lerp(0.35, 1.0, i.color.a);
                 half3 direct = sun.color * ndl * shadow * inside;
                 float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
-                half through = pow(saturate(dot(-viewDir, sun.direction)), 3.0) * 0.8 * shadow * (0.4 + 0.6 * inside);
+                half through = pow(saturate(dot(-viewDir, sun.direction)), 3.0) * _Translucency * shadow * (0.4 + 0.6 * inside);
                 direct += sun.color * through * half3(0.85, 1.0, 0.45) * 0.6;
                 half3 sky = SampleSH(n) * lerp(0.5, 1.0, i.color.a);
                 half3 c = albedo * (direct + sky);

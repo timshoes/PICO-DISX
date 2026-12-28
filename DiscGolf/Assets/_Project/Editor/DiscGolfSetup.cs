@@ -138,10 +138,41 @@ namespace DiscGolf.EditorTools
             // The room from Space Setup: walls, floor, ceiling (planes) and furniture (bounding boxes).
             Enable(settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARPlaneFeature>(), !pico);
             Enable(settings.GetFeature<UnityEngine.XR.OpenXR.Features.Meta.ARBoundingBoxFeature>(), !pico);
+            ApplyFoveationSettings(pico, androidFeatures);
             EditorUtility.SetDirty(settings);
             AssetDatabase.SaveAssets();
             Debug.Log($"[DISX] OpenXR Android features for {target}: " +
                       string.Join(", ", androidFeatures.Select(f => $"{f.GetType().FullName}={(f.enabled ? "ON" : "off")}")));
+        }
+
+        /// <summary>
+        /// Foveated rendering on for both headsets. PICO: its own OpenXR foveation feature, fixed by
+        /// default (DeviceQuality turns on eye tracking on the Space Pro). Quest: Unity's foveated
+        /// rendering feature on the SRP foveation API, which URP needs. The level is set at run time.
+        /// </summary>
+        static void ApplyFoveationSettings(bool pico, List<OpenXRFeature> androidFeatures)
+        {
+            foreach (var f in androidFeatures)
+            {
+                if (f is UnityEngine.XR.OpenXR.Features.FoveatedRenderingFeature) Enable(f, !pico);
+                if (f is MetaQuestFeature)
+                {
+                    var so = new SerializedObject(f);
+                    var api = so.FindProperty("m_foveatedRenderingApi");
+                    if (api != null && api.intValue != 1) { api.intValue = 1; so.ApplyModifiedPropertiesWithoutUndo(); EditorUtility.SetDirty(f); }
+                }
+            }
+#if ENABLE_PICO_OPENXR_SDK
+            var pxr = ByteDance.PICO.OpenXR.PXR_OpenXRProjectSetting.GetProjectConfig();
+            if (pxr != null)
+            {
+                pxr.foveationEnable = true;
+                pxr.foveatedRenderingMode = ByteDance.PICO.OpenXR.FoveationFeature.FoveatedRenderingMode.FixedFoveatedRendering;
+                pxr.foveatedRenderingLevel = ByteDance.PICO.OpenXR.FoveationFeature.FoveatedRenderingLevel.Medium;
+                pxr.isEyeTracking = true;   // needed for eye-tracked foveation on the Space Pro (and eye-gaze aim)
+                EditorUtility.SetDirty(pxr);
+            }
+#endif
         }
 
         static void Enable(OpenXRFeature f, bool on)
@@ -159,6 +190,7 @@ namespace DiscGolf.EditorTools
                 EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
             ApplyXRFeatures(target);
             EnsureSceneInBuild();
+            PlayerSettings.enableFrameTimingStats = true;   // CPU and GPU frame times for the readout
             AssetDatabase.SaveAssets();
 
             Directory.CreateDirectory(BuildDir);

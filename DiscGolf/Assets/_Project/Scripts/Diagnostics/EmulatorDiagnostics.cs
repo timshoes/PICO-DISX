@@ -221,6 +221,7 @@ namespace DiscGolf.Diagnostics
             var sb = _sb;
             sb.Clear();
             sb.AppendLine("<b>PICO-DISX  Day-one emulator test</b>");
+            if (PerfMonitor.Summary.Length > 0) sb.AppendLine("<b>Performance</b>  " + PerfMonitor.Summary);
             sb.AppendLine($"{Application.productName} {Application.version} | Unity {Application.unityVersion} | {SystemInfo.deviceModel} | {Screen.width}x{Screen.height}");
             sb.AppendLine();
 

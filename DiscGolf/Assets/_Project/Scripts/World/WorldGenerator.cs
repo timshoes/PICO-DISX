@@ -53,6 +53,10 @@ namespace DiscGolf.World
         [Tooltip("Screen height below which a near group switches to solid pines.")]
         public float NearTreeLodHeight = 0.11f;
 
+        /// <summary>The world in the scene (for the readout and tools).</summary>
+        public static WorldGenerator Instance { get; private set; }
+        void Awake() { Instance = this; }
+
         public bool IsReady { get; private set; }
         public float Progress { get; private set; }
         public Transform Root { get; private set; }

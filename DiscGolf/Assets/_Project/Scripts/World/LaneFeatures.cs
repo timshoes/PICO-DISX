@@ -157,13 +157,13 @@ namespace DiscGolf.World
                         if (drive)
                         {
                             // Solid either side of the tunnel and above it; open through it.
-                            float rb = r * 1.5f;
+                            float rb = r * 1.02f;   // the trunk's own radius, so the colliders don't stand out into the gap
                             foreach (float zs in new[] { -1f, 1f })
                             {
                                 var b = go.AddComponent<BoxCollider>();
                                 float inner = tunnelW * 0.5f / scale;
                                 b.center = new Vector3(0f, 3f, zs * (inner + (rb - inner) * 0.5f));
-                                b.size = new Vector3(rb * 1.6f, 6f, rb - inner);
+                                b.size = new Vector3(rb * 1.8f, 6f, rb - inner);
                             }
                             var roof = go.AddComponent<CapsuleCollider>();
                             roof.radius = r * 0.95f; roof.height = 76f; roof.center = new Vector3(0f, tunnelH / scale + 38f + 0.3f, 0f);

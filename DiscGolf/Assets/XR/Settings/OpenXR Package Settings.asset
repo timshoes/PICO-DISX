@@ -394,7 +394,7 @@ MonoBehaviour:
   - {fileID: -8657558776950091714}
   - {fileID: -1078842983851022395}
   - {fileID: 3036250614336612238}
-  customLoaderName: 
+  customLoaderName: LoaderForUnitySDK
   m_renderMode: 1
   m_latencyOptimization: 0
   m_autoColorSubmissionMode: 1
@@ -407,7 +407,7 @@ MonoBehaviour:
   m_optimizeMultiviewRenderRegions: 0
   m_multiviewRenderRegionsOptimizationMode: 0
   m_hasMigratedMultiviewRenderRegionSetting: 1
-  m_foveatedRenderingApi: 0
+  m_foveatedRenderingApi: 1
   m_useOpenXRPredictedTime: 0
 --- !u!114 &-7018574732604575512
 MonoBehaviour:
@@ -1519,7 +1519,7 @@ MonoBehaviour:
     enabled: 1
   forceRemoveInternetPermission: 0
   m_symmetricProjection: 0
-  m_foveatedRenderingApi: 0
+  m_foveatedRenderingApi: 1
   systemSplashScreen: {fileID: 0}
   m_optimizeBufferDiscards: 1
   lateLatchingMode: 0
