@@ -781,7 +781,7 @@ namespace DiscGolf.World
             {
                 const int seg = 24;
                 var rv = new List<Vector3>(); var ruv = new List<Vector2>(); var rt = new List<int>();
-                float R = 6f, band = 1.1f;
+                float R = 11f, band = 9f;   // a broad veil of mist: the shader puts the bow where the sun allows
                 for (int s = 0; s <= seg; s++)
                 {
                     float a = Mathf.Lerp(0.2f, Mathf.PI - 0.2f, s / (float)seg);

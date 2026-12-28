@@ -113,6 +113,25 @@ namespace DiscGolf.World
             WindWaves = Mathf.Clamp01(WindWaves);
         }
 
+        [Header("Water")]
+        [Tooltip("How far you see into pools and streams: 0 murky, 1 glass clear.")]
+        public float WaterClarity = 0.65f;
+        [Tooltip("Colour of deep water: 0 deep blue, 1 green turquoise.")]
+        public float WaterTint = 0.5f;
+        [Tooltip("Foam where moving water meets the shore, 0 to 1.")]
+        public float WaterFoam = 0.6f;
+        [Tooltip("Strength of the rainbow in waterfall mist (it shows only with the sun behind you), 0 to 1.")]
+        public float Rainbow = 0.7f;
+
+        /// <summary>The water settings held to their safe ranges.</summary>
+        public void ClampWater()
+        {
+            WaterClarity = Mathf.Clamp(WaterClarity, 0.1f, 1f);
+            WaterTint = Mathf.Clamp01(WaterTint);
+            WaterFoam = Mathf.Clamp01(WaterFoam);
+            Rainbow = Mathf.Clamp01(Rainbow);
+        }
+
         [Header("Play area")]
         [Tooltip("Half-width of the flat lane kept clear for the holes, m.")]
         public float LaneHalfWidth = 30f;
@@ -154,6 +173,7 @@ namespace DiscGolf.World
             w.RockMoss = F(0.3f, 0.6f);
             w.GrassHeight = F(0.85f, 1.25f);
             w.FlowerDensity = F(0.45f, 0.8f);
+            w.WaterTint = F(0.3f, 0.75f);
             return w;
         }
     }

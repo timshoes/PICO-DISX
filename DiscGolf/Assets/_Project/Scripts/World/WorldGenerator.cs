@@ -560,10 +560,10 @@ namespace DiscGolf.World
             }
             if (RainbowMaterial != null)
             {
-                // A bow of light in the mist, an arc standing in front of the falls.
+                // The mist in front of the falls that a rainbow can appear in (Rainbow.shader places it).
                 const int seg = 32;
                 var rv = new List<Vector3>(); var ruv = new List<Vector2>(); var rt = new List<int>();
-                float R = 26f, band = 4f;
+                float R = 30f, band = 24f;   // a broad veil of mist: the shader puts the bow where the sun allows
                 for (int s = 0; s <= seg; s++)
                 {
                     float a = Mathf.Lerp(0.15f, Mathf.PI - 0.15f, s / (float)seg);

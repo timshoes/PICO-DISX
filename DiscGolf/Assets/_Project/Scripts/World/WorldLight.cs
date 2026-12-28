@@ -24,6 +24,7 @@ namespace DiscGolf.World
         static readonly int s_Cloud = Shader.PropertyToID("_DisxCloud");
         static readonly int s_Surface = Shader.PropertyToID("_DisxSurface");
         static readonly int s_WindWaves = Shader.PropertyToID("_DisxWindWaves");
+        static readonly int s_Water = Shader.PropertyToID("_DisxWater");
 
         [Header("Light")]
         [Tooltip("Texels across the land map (sun past the landforms, open sky, water).")]
@@ -55,6 +56,8 @@ namespace DiscGolf.World
             Shader.SetGlobalVector(s_Surface, new Vector4(r.RockStreaks, r.RockMoss, r.GroundWetness, r.GroundLitter));
             r.ClampPlants();
             Shader.SetGlobalFloat(s_WindWaves, r.WindWaves);
+            r.ClampWater();
+            Shader.SetGlobalVector(s_Water, new Vector4(r.WaterClarity, r.WaterTint, r.WaterFoam, r.Rainbow));
 
             _sun = RenderSettings.sun;
             if (_sun == null) foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { _sun = l; break; }

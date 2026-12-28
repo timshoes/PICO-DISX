@@ -1,4 +1,7 @@
-// A faint rainbow: the spectrum across the band, fading at the ends, added to what's behind.
+// A real rainbow: drawn where the view is 40 to 42 degrees from the point opposite the sun, as in
+// nature, so it only shows with the sun behind you, sits in the right place from every tee and
+// never sits wrong in the sky. The mesh is only the mist it can appear in (its uv fades the edges).
+// Red outside, violet inside, a brighter sky inside the bow and a faint second bow at 51 degrees.
 Shader "DiscGolf/Rainbow"
 {
     Properties { _Strength ("Strength", Range(0, 1)) = 0.28 }
@@ -17,18 +20,41 @@ Shader "DiscGolf/Rainbow"
             #pragma multi_compile_instancing
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial) float _Strength; CBUFFER_END
+            float4 _DisxWater;   // w: rainbow strength from the recipe (0: not set, use the material alone)
             struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct V { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
-            V vert(A v) { V o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o); o.positionCS = TransformObjectToHClip(v.positionOS.xyz); o.uv = v.uv; return o; }
+            struct V { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 positionWS : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
+            V vert(A v)
+            {
+                V o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.uv = v.uv;
+                return o;
+            }
+            half3 Spectrum(half h)   // 0 red .. 1 violet
+            {
+                return saturate(half3(abs(h * 6 - 3) - 1, 2 - abs(h * 6 - 2), 2 - abs(h * 6 - 4)) * half3(1, 0.9, 1));
+            }
             half4 frag(V i) : SV_Target
             {
-                float h = i.uv.y * 0.8; // 0 outer (red) .. inner (violet)
-                half3 c = saturate(half3(abs(h * 6 - 3) - 1, 2 - abs(h * 6 - 2), 2 - abs(h * 6 - 4)));
-                half fade = sin(i.uv.y * 3.14159) * smoothstep(0, 0.2, i.uv.x) * smoothstep(1, 0.8, i.uv.x);
-                // Strongest low in the mist, fading toward the top of the bow.
-                fade *= lerp(1.0, 0.25, sin(i.uv.x * 3.14159));
-                return half4(c * fade * _Strength, 0);
+                Light sun = GetMainLight();
+                float3 view = normalize(i.positionWS - GetCameraPositionWS());
+                float ang = degrees(acos(clamp(dot(view, -sun.direction), -1.0, 1.0)));
+                // Primary: red at 42.3, violet at 40.6 degrees, softened by the size of the sun.
+                half h1 = saturate((42.6 - ang) / 2.3);
+                half band1 = smoothstep(43.0, 42.2, ang) * smoothstep(39.9, 40.7, ang);
+                half3 bow = Spectrum(h1 * 0.85) * band1;
+                // The sky is brighter inside the bow (Alexander's dark band lies outside).
+                bow += half3(0.9, 0.95, 1.0) * smoothstep(41.0, 33.0, ang) * 0.06;
+                // Secondary: colours reversed, 50.5 to 53.5 degrees, much fainter.
+                half h2 = saturate((ang - 50.4) / 3.0);
+                half band2 = smoothstep(50.0, 50.8, ang) * smoothstep(54.0, 53.0, ang);
+                bow += Spectrum(h2 * 0.85) * band2 * 0.18;
+                half mist = smoothstep(0.0, 0.25, i.uv.x) * smoothstep(1.0, 0.75, i.uv.x) * smoothstep(0.0, 0.15, i.uv.y) * smoothstep(1.0, 0.55, i.uv.y);
+                half s = _Strength * (_DisxWater.w > 0.0 ? _DisxWater.w * 1.2 : 1.0);
+                return half4(bow * mist * s * sun.color, 0);
             }
             ENDHLSL
         }

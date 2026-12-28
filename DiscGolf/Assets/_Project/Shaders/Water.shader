@@ -74,17 +74,40 @@ Shader "DiscGolf/Water"
                 float3 h = normalize(sun.direction + view);
                 half nh = saturate(dot(n, h));
                 half glint = pow(nh, 260) * 3.5 + pow(nh, 40) * 0.12;
-                // Looking down into the water: deeper means darker; the shallows show the bed.
-                half deep = saturate(i.depth * 2.2);
-                half3 body = lerp(_ShallowColor.rgb, _Deep.rgb, deep);
+                // Looking down into the water: the bed shows through the shallows, warm stone and
+                // sand with moving light on it, and the water darkens to its own colour with depth.
+                // (Recipe: clarity, tint and foam in _DisxWater; 0 there means the material alone.)
+                half clarity = _DisxWater.x > 0.0 ? _DisxWater.x : 0.5;
+                half tintR = _DisxWater.x > 0.0 ? _DisxWater.y : 0.5;
+                half foamR = _DisxWater.x > 0.0 ? _DisxWater.z : 0.7;
+                half deep = smoothstep(0.0, lerp(0.35, 0.8, clarity), i.depth);
+                half3 deepC = _Deep.rgb * lerp(half3(0.80, 0.95, 1.20), half3(0.85, 1.18, 1.0), tintR);
+                half3 bed = lerp(half3(0.34, 0.31, 0.22), _ShallowColor.rgb, 0.35);
+                // Caustics: the ripples focus the sun into a moving net of light on the bed.
+                float2 cp = i.positionOS.xz * 2.4;
+                half n1 = SAMPLE_TEXTURE2D(_RippleTex, sampler_RippleTex, cp + _Time.y * float2(0.05, 0.03)).r;
+                half n2 = SAMPLE_TEXTURE2D(_RippleTex, sampler_RippleTex, cp * 1.3 - _Time.y * float2(0.04, 0.05) + 0.5).r;
+                half caustic = pow(saturate(1.0 - abs(n1 - n2) * 4.0), 8.0) * calm * saturate(1.0 - dist / 25.0);
+                half shallow = (1.0 - deep) * (_Shore > 0.5 ? 1.0 : 0.0);
+                bed *= 0.85 + caustic * 0.55 * saturate(sun.direction.y * 2.0);
+                half3 body = lerp(lerp(_ShallowColor.rgb, deepC, deep), bed, shallow * 0.85);
                 body *= 0.85 + 0.3 * c2;
+                // Still water holds the sky: a little more reflection where it barely moves.
+                half still = saturate(1.0 - length(_Flow.xz) * 4.0);
+                fres = saturate(fres + still * 0.06);
+                // Moving water: long streaks of brighter sky drawn out along the current.
+                half streak = SAMPLE_TEXTURE2D(_RippleTex, sampler_RippleTex, float2(p.x * 3.0, p.y * 0.5) + t * 1.6).r;
+                fres = saturate(fres * (0.8 + 0.45 * streak * (1.0 - still) * calm + 0.2 * still));
                 half3 col = lerp(body, sky, fres) + sun.color * glint;
-                // A thin broken line of foam where the water meets the shore.
+                // A thin broken line of foam where the water meets the shore (none on still pools).
                 if (_Shore > 0.5)
                 {
-                    half edge = 1 - saturate(i.depth / 0.12);
-                    half foam = edge * smoothstep(0.45, 0.7, a * 0.6 + b * 0.6 - 0.1 + edge * 0.3);
-                    col = lerp(col, half3(0.92, 0.95, 0.95), foam * 0.7);
+                    half edge = 1 - saturate(i.depth / 0.04);
+                    half foam = edge * smoothstep(0.5, 0.75, a * 0.6 + b * 0.6 - 0.1 + edge * 0.3) * (1.0 - still * 0.7);
+                    col = lerp(col, half3(0.92, 0.95, 0.95), foam * 0.6 * foamR);
+                    // A wet, mossy margin so the water meets the bank instead of ending in a hard line.
+                    half bank = 1.0 - saturate(i.depth / 0.07);
+                    col = lerp(col, half3(0.16, 0.20, 0.10) * (0.8 + 0.4 * c2), bank * bank * 0.75);
                 }
                 col = ApplyHaze(col, i.positionWS);
                 col = DisxTonemap(col, i.positionCS);
