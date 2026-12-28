@@ -106,9 +106,9 @@ namespace DiscGolf.World
                 Vector2 side = Side(h) * sideSign;
                 float edge = Course.FairwayHalfWidth * 0.75f;
                 var trail = new List<Vector2>();
-                Vector2 from = h.Tee + h.Direction * 1.5f + side * 3.2f, to = h.Basket - h.Direction * 4f + side * 3f;
+                Vector2 from = h.Tee - h.Direction * 1.6f + side * 1.15f, to = h.Basket - h.Direction * 4f + side * 3f;
                 var mid = Meander(h.Tee + h.Direction * 16f + side * edge, to + side * edge * 0.6f, 3.2f, 2.7f, i * 1.7f + 0.4f, 1.4f);
-                trail.Add(from); trail.AddRange(mid); trail.Add(to);
+                trail.Add(from); trail.Add(h.Tee + h.Direction * 1.2f + side * 1.5f); trail.Add(h.Tee + h.Direction * 7f + side * (edge * 0.55f)); trail.AddRange(mid); trail.Add(to);
                 Ribbon("Trail " + (i + 1), root, Smooth(trail), 1.1f, sandy);
             }
         }
@@ -200,7 +200,7 @@ namespace DiscGolf.World
                 bool sandy = Sandy(hole);
                 bool shady = hole.Area == Area.Sequoia || hole.Area == Area.Stream || hole.Area == Area.Falls || hole.Area == Area.Pool;
                 Mesh mesh = sandy ? shrubsSage[rnd.Next(3)] : (shady && R() < 0.6f ? ferns[rnd.Next(3)] : shrubsGreen[rnd.Next(3)]);
-                if (sandy && R() < 0.5f) continue;   // the desert is sparser
+                if (sandy && R() < 0.2f) continue;   // the desert is a little sparser
                 float s = 0.7f + 0.6f * R();
                 var m = Matrix4x4.TRS(new Vector3(x, y - 0.05f, z), Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(s, s * (0.8f + 0.4f * R()), s));
                 var cell = CellAt(cells, x, z);
@@ -209,6 +209,50 @@ namespace DiscGolf.World
                 plants++;
             }
             yield return null;
+
+            // The lane edges: from the tee on, clumps of shrubs around a boulder or two at the rim of
+            // the fairway, alternating sides, so the lane is framed from the first step and a wide
+            // throw has to find a gap. The line from tee to basket stays at least 6 m clear.
+            int edgeClumps = 0;
+            foreach (var h in Course.Holes)
+            {
+                var set = Sandy(h) ? red : granite;
+                float len = Vector2.Distance(h.Tee, h.Basket);
+                float half = Course.FairwayHalfWidth;
+                for (float along = 6f; along < len - 6f; along += 7f + R() * 7f)
+                {
+                    float f = along / len;
+                    float sideSign = R() < 0.5f ? -1f : 1f;
+                    float off = Mathf.Max(6.5f, half * (0.75f + 0.5f * R()) * Mathf.Lerp(0.85f, 1.2f, f));
+                    Vector2 c = Vector2.Lerp(h.Tee, h.Basket, f) + Side(h) * off * sideSign;
+                    if (InWater(c.x, c.y) || Vector2.Distance(c, h.Basket) < 7f) continue;
+                    var cell = CellAt(cells, c.x, c.y);
+                    int rocks = rnd.Next(0, 3);
+                    for (int k = 0; k < rocks; k++)
+                    {
+                        Vector2 p = c + new Vector2(R() - 0.5f, R() - 0.5f) * 2.4f;
+                        float size = 0.5f + R() * 0.9f;
+                        var m = Matrix4x4.TRS(new Vector3(p.x, HeightAt(p.x, p.y) - size * 0.3f, p.y), Quaternion.Euler((R() - 0.5f) * 20f, R() * 360f, (R() - 0.5f) * 20f), new Vector3(size * (1f + 0.4f * R()), size * (0.6f + 0.3f * R()), size));
+                        cell.Rock.Add(new CombineInstance { mesh = set[rnd.Next(set.Length)], transform = m });
+                        stones++;
+                    }
+                    bool shady = h.Area == Area.Sequoia || h.Area == Area.Stream || h.Area == Area.Falls || h.Area == Area.Pool;
+                    int n = 2 + rnd.Next(4);
+                    for (int k = 0; k < n; k++)
+                    {
+                        Vector2 p = c + new Vector2(R() - 0.5f, R() - 0.5f) * 4f;
+                        if (Vector2.Distance(p, h.Tee) < 4f) continue;
+                        Mesh mesh = Sandy(h) ? shrubsSage[rnd.Next(3)] : (shady && R() < 0.5f ? ferns[rnd.Next(3)] : shrubsGreen[rnd.Next(3)]);
+                        float s = 0.8f + 0.7f * R();
+                        var m = Matrix4x4.TRS(new Vector3(p.x, HeightAt(p.x, p.y) - 0.05f, p.y), Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(s, s * (0.8f + 0.4f * R()), s));
+                        cell.Wood.Add(new CombineInstance { mesh = mesh, subMeshIndex = 0, transform = m });
+                        cell.Leaves.Add(new CombineInstance { mesh = mesh, subMeshIndex = 1, transform = m });
+                        plants++;
+                    }
+                    edgeClumps++;
+                }
+            }
+            Debug.Log($"[DISX] Density: {edgeClumps} clumps framing the lanes");
 
             var root = new GameObject("Stones and undergrowth").transform; root.SetParent(parent, false);
             int groups = 0;

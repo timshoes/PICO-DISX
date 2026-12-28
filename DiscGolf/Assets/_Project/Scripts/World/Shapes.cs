@@ -288,7 +288,7 @@ namespace DiscGolf.World
             float R() => (float)rnd.NextDouble();
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             float height = 5f + R() * 6f, r = 0.32f + R() * 0.12f;
-            Color low = new Color(0.22f, 0.36f, 0.18f, 0.6f), high = new Color(0.36f, 0.50f, 0.26f, 1f);
+            Color low = new Color(0.25f, 0.33f, 0.20f, 0.6f), high = new Color(0.42f, 0.50f, 0.32f, 1f);
             Ribbed(v, c, t, Vector3.zero, Vector3.up, height, r, low, high);
             int arms = 1 + rnd.Next(3);
             for (int i = 0; i < arms; i++)
@@ -296,8 +296,14 @@ namespace DiscGolf.World
                 float a = R() * Mathf.PI * 2f, y = height * (0.4f + 0.25f * R());
                 Vector3 side = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 float ra = r * 0.7f, outLen = 0.6f + R() * 0.5f;
-                Ribbed(v, c, t, new Vector3(0f, y, 0f), side, outLen + r, ra, low, high);
-                Ribbed(v, c, t, new Vector3(0f, y, 0f) + side * (outLen + r), Vector3.up, height * (0.3f + 0.25f * R()), ra, low, high);
+                // Out and slightly up, a rounded elbow, then up: an arm grows, it is not bolted on.
+                Vector3 p0 = new Vector3(0f, y, 0f), d0 = (side + Vector3.up * 0.25f).normalized;
+                Vector3 p1 = p0 + d0 * (outLen + r * 0.6f);
+                Ribbed(v, c, t, p0, d0, outLen + r * 0.6f, ra, low, high, false);
+                Vector3 d1 = (side + Vector3.up * 1.2f).normalized;
+                Ribbed(v, c, t, p1 - d0 * ra * 0.3f, d1, ra * 1.6f, ra, low, high, false);
+                Vector3 p2 = p1 - d0 * ra * 0.3f + d1 * ra * 1.6f;
+                Ribbed(v, c, t, p2 - d1 * ra * 0.3f, Vector3.up, height * (0.3f + 0.25f * R()), ra, low, high);
             }
             return Tag(Finish("Saguaro " + seed, v, c, t, 0f), false, _ => Plain);
         }
@@ -425,22 +431,28 @@ namespace DiscGolf.World
             }
         }
 
-        static void Ribbed(List<Vector3> v, List<Color> c, List<int> t, Vector3 from, Vector3 dir, float len, float r, Color low, Color high)
+        static void Ribbed(List<Vector3> v, List<Color> c, List<int> t, Vector3 from, Vector3 dir, float len, float r, Color low, Color high, bool dome = true)
         {
-            const int sides = 12, rings = 6;
+            const int sides = 24, rings = 10;
             dir.Normalize();
             Vector3 a1 = Vector3.Cross(dir, Mathf.Abs(dir.y) > 0.9f ? Vector3.right : Vector3.up).normalized, a2 = Vector3.Cross(dir, a1);
             int b = v.Count;
             for (int k = 0; k <= rings; k++)
             {
                 float f = k / (float)rings;
-                float rr = r * (k == rings ? 0.55f : 1f);
+                // A rounded crown at the top: the last part of the column closes like a dome.
+                float yk = k < rings - 3 ? (len - r) * k / (rings - 3) : (len - r) + r * (k - (rings - 3)) / 3f;
+                float top = dome ? Mathf.Clamp01((yk - (len - r)) / r) : 0f;
+                if (!dome) yk = len * f;
+                float rr = r * Mathf.Sqrt(Mathf.Max(0.02f, 1f - top * top)) * (1f + 0.04f * Mathf.Sin(f * 9f));
                 for (int s = 0; s <= sides; s++)
                 {
                     float a = s / (float)sides * Mathf.PI * 2f;
-                    float rib = 1f + 0.12f * Mathf.Cos(a * 6f);
-                    v.Add(from + dir * (len * f) + (a1 * Mathf.Cos(a) + a2 * Mathf.Sin(a)) * rr * rib);
-                    c.Add(Color.Lerp(low, high, 0.3f + 0.7f * f) * (0.85f + 0.15f * rib));
+                    // Twelve deep pleats: sharp ridges, rounded grooves in shade.
+                    float cr = Mathf.Abs(Mathf.Cos(a * 6f));
+                    float rib = 0.84f + 0.2f * Mathf.Pow(cr, 3f);
+                    v.Add(from + dir * yk + (a1 * Mathf.Cos(a) + a2 * Mathf.Sin(a)) * rr * rib);
+                    c.Add(Color.Lerp(low, high, 0.35f + 0.65f * f) * (0.6f + 0.45f * Mathf.Pow(cr, 2f)));
                 }
             }
             for (int k = 0; k < rings; k++)

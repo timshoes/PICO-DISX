@@ -136,8 +136,8 @@ namespace DiscGolf.World
                     Color cb = baseTint * shade; cb.a = 0.15f + 0.25f * f;
                     Color ct = tipTint * shade; ct.a = 1f;
                     float roll = (R() - 0.5f) * 30f;
-                    cards.Add(b, d, Across(d, roll), len * 1.05f, len * 0.85f, FirSpray, cb, ct, 0.025f);
-                    cards.Add(b + Vector3.up * 0.05f, (d + Vector3.down * 0.15f).normalized, Across(d, roll + 70f + R() * 30f), len * 0.9f, len * 0.6f, FirSpray, cb, ct, 0.02f);
+                    cards.Add(b, d, Across(d, roll), len * 1.05f, len * 0.62f, FirSpray, cb, ct, 0.025f);
+                    cards.Add(b + Vector3.up * 0.05f, (d + Vector3.down * 0.15f).normalized, Across(d, roll + 70f + R() * 30f), len * 0.9f, len * 0.45f, FirSpray, cb, ct, 0.02f);
                     if (len > 1.5f)
                     {
                         // A side spray from part-way along, angled away: fuller, less flat branches.

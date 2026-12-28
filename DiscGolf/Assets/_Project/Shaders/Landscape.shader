@@ -109,7 +109,7 @@ Shader "DiscGolf/Landscape"
             // Metres per repeat of each scanned surface, in layer order (see SurfaceAtlas.cs).
             static const float Repeat[9] = { 3.0, 2.0, 3.5, 2.5, 6.0, 7.0, 5.0, 2.2, 1.8 };
             // How strongly each scan shows (grain contrast) and how deep its bumps read.
-            static const float Contrast[9] = { 1.7, 1.4, 1.6, 1.6, 1.7, 1.6, 1.7, 2.6, 1.7 };
+            static const float Contrast[9] = { 1.7, 1.4, 1.55, 1.35, 1.7, 1.6, 1.7, 1.7, 1.7 };
             static const float Depth[9] = { 1.0, 0.7, 1.1, 1.1, 1.3, 1.3, 1.3, 1.8, 0.9 };
 
             // One scanned surface, projected from above and from the side that faces most toward
@@ -202,7 +202,7 @@ Shader "DiscGolf/Landscape"
                 // colour and slope: green is meadow, red is desert dirt or sandstone, grey or steep is
                 // rock, the rest forest floor.
                 float id = floor(i.flags.y + 0.5);
-                albedo *= 1.0 + detail * _DetailStrength * 0.35;
+                albedo *= 1.0 + detail * _DetailStrength * (id > 9.5 ? 0.9 : 0.35);   // concrete (plain) shows more grain
                 if (id < 9.5)
                 {
                     float3 nC = normalize(mul((float3x3)_DisxCourseFromWorld, n));
@@ -218,7 +218,8 @@ Shader "DiscGolf/Landscape"
                         half green = saturate((base.g - max(base.r, base.b) * 1.04) * 10.0);
                         half red = sand;
                         half jitter = big * 0.25;
-                        layerA = red > 0.45 + jitter ? 2.0 : (green > 0.3 + jitter ? 0.0 : 3.0);
+                        half dryTan = (base.r > base.g * 1.06 && mx > 0.42) ? 1.0 : 0.0;   // pale warm ground is desert, not forest litter
+                        layerA = (red > 0.45 + jitter || dryTan > 0.5) ? 2.0 : (green > 0.3 + jitter ? 0.0 : 3.0);
                         layerB = red > 0.45 ? 5.0 : (green > 0.25 ? 6.0 : 4.0);
                         t = saturate(max(steep * 1.6 - 0.2, grey * (1.0 - green) * 0.9) + jitter * 0.4);
                     }

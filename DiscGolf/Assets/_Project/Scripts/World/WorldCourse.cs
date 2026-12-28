@@ -429,7 +429,17 @@ namespace DiscGolf.World
             {
                 if (!SpotBeside(h, rnd, 10f, 38f, out var s)) continue;
                 int m = i % meshes.Length;
-                var go = Place("Giant Sequoia", parent, meshes[m], Ground(s, 0.5f), (float)rnd.NextDouble() * 360f, Vector3.one, false);
+                // Stand on the lowest ground under the flared base, so no part of it hangs in the air;
+                // skip steep spots where the base would bury itself on one side.
+                float lo = float.MaxValue, hi = float.MinValue;
+                for (int k = 0; k < 8; k++)
+                {
+                    float ang = k * Mathf.PI / 4f; Vector2 q = s + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * radii[m] * 1.4f;
+                    float hq = HeightAt(q.x, q.y); lo = Mathf.Min(lo, hq); hi = Mathf.Max(hi, hq);
+                }
+                if (hi - lo > 3.5f) continue;
+                Vector3 foot = Ground(s); foot.y = Mathf.Min(foot.y, lo) - 0.4f;
+                var go = Place("Giant Sequoia", parent, meshes[m], foot, (float)rnd.NextDouble() * 360f, Vector3.one, false);
                 var cap = go.AddComponent<CapsuleCollider>();
                 cap.radius = radii[m] * 0.9f; cap.height = 40f; cap.center = new Vector3(0f, 20f, 0f);
                 if (i % 4 == 0) TreeSpots.Add(go.transform.localPosition + Vector3.up * 30f);
@@ -696,12 +706,17 @@ namespace DiscGolf.World
             go.name = $"Tee Pad {h.Number}";
             go.transform.SetParent(parent, false);
             Vector2 c = h.Tee - h.Direction * 0.6f;
-            go.transform.localPosition = new Vector3(c.x, HeightAt(c.x, c.y) - 0.08f, c.y);
+            // Sit on the highest corner, so the ground never shows through the pad.
+            Vector2 sd = new Vector2(h.Direction.y, -h.Direction.x);
+            float top = HeightAt(c.x, c.y);
+            foreach (var q in new[] { c + h.Direction * 1.8f + sd * 0.9f, c + h.Direction * 1.8f - sd * 0.9f, c - h.Direction * 1.8f + sd * 0.9f, c - h.Direction * 1.8f - sd * 0.9f })
+                top = Mathf.Max(top, HeightAt(q.x, q.y));
+            go.transform.localPosition = new Vector3(c.x, top - 0.06f, c.y);
             go.transform.localRotation = Quaternion.Euler(0f, Mathf.Atan2(h.Direction.x, h.Direction.y) * Mathf.Rad2Deg, 0f);
             go.transform.localScale = new Vector3(1.8f, 0.2f, 3.6f);
             var mesh = Own(Object.Instantiate(go.GetComponent<MeshFilter>().sharedMesh));
             var cols = new Color[mesh.vertexCount];
-            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.60f, 0.60f, 0.58f, 0.9f);
+            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.50f, 0.52f, 0.55f, 0.9f);   // cool grey: the warm sun brings it back to neutral
             mesh.colors = cols;
             Shapes.Tag(mesh, true, _ => Shapes.Plain);   // plain grey concrete; the fine detail noise gives it grain
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
