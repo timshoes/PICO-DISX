@@ -90,6 +90,8 @@ namespace DiscGolf.Diagnostics
         IEnumerator Start()
         {
             Debug.Log($"[DISX_DIAG] start: device '{SystemInfo.deviceModel}' os '{SystemInfo.operatingSystem}' report {ReportPath}");
+            // The test panel is for us, not for players or judges: hidden until the left stick (or H) is clicked.
+            if (Panel != null) Panel.gameObject.SetActive(false);
             StartCoroutine(MicTest());
             while (true)
             {
@@ -219,6 +221,7 @@ namespace DiscGolf.Diagnostics
             var sb = _sb;
             sb.Clear();
             sb.AppendLine("<b>PICO-DISX  Day-one emulator test</b>");
+            if (PerfMonitor.Summary.Length > 0) sb.AppendLine("<b>Performance</b>  " + PerfMonitor.Summary);
             sb.AppendLine($"{Application.productName} {Application.version} | Unity {Application.unityVersion} | {SystemInfo.deviceModel} | {Screen.width}x{Screen.height}");
             sb.AppendLine();
 
@@ -257,6 +260,8 @@ namespace DiscGolf.Diagnostics
                 foreach (var s in hub.Sources)
                     if (s != null) sb.AppendLine($"  {s.Mode}: {(s.IsAvailable ? "" : "(unavailable) ")}{s.Status}");
                 sb.AppendLine($"  last: {hub.LastResult}");
+                var hole = FindAnyObjectByType<DiscGolf.Course.HoleFlow>();
+                if (hole != null) sb.AppendLine($"<b>{hole.HoleName}</b> par {hole.Par} | strokes {hole.Strokes} | {hole.Status}");
             }
 
             // Input devices
@@ -301,8 +306,8 @@ namespace DiscGolf.Diagnostics
             foreach (var kv in _network) sb.AppendLine($"  {kv.Key}: {kv.Value}");
 
             sb.AppendLine();
-            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
-            sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | stick click panel.  Right: A disc | B backhand/forehand");
+            sb.AppendLine("Keys: H panel | B passthrough/backdrop | M throw mode | R replay hole | F backhand/forehand | Tab disc | click and drag back: Caddie throw");
+            sb.AppendLine("Left controller: X passthrough/backdrop | Y throw mode | grip replay hole | stick click panel.  Right: A disc | B backhand/forehand");
             return sb.ToString();
         }
 

@@ -18,6 +18,7 @@ namespace DiscGolf.Flight
 
         const float AirDensity = 1.23f;
         const float Area = 0.0346f;      // 21 cm disc
+        const float Radius = 0.105f;
         const float CL0 = 0.10f, CLa = 1.4f;
         const float CD0 = 0.08f, CDa = 2.72f, Alpha0 = -4f * Mathf.Deg2Rad;
 
@@ -30,6 +31,9 @@ namespace DiscGolf.Flight
         public ThrowRelease Release { get; private set; }
         public Vector3 LaunchPoint { get; private set; }
         public float FlightTime { get; private set; }
+        /// <summary>True once the basket caught this disc.</summary>
+        public bool InBasket { get; private set; }
+        public bool IsLoose => Current == State.Flying || Current == State.Rolling;
         public float HorizontalDistance =>
             Vector3.ProjectOnPlane(transform.position - LaunchPoint, Vector3.up).magnitude;
 
@@ -47,6 +51,9 @@ namespace DiscGolf.Flight
             _rb.useGravity = false;
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            // A rolling disc turns about 50 rad/s at 5 m/s; the default cap of 7 rad/s made rollers
+            // skid and spin in place instead of rolling.
+            _rb.maxAngularVelocity = 120f;
             SetHeld();
         }
 
@@ -54,7 +61,7 @@ namespace DiscGolf.Flight
         {
             Current = State.Held;
             if (_rb == null) _rb = GetComponent<Rigidbody>();
-            _rb.isKinematic = true;
+            Park();
             _spinRps = 0f;
         }
 
@@ -64,10 +71,12 @@ namespace DiscGolf.Flight
             LaunchPoint = release.Position;
             FlightTime = 0f;
             _restTimer = 0f;
+            InBasket = false;
             float spinSign = Mathf.Sign(release.SpinRps == 0 ? 1 : release.SpinRps);
             transform.SetPositionAndRotation(release.Position,
                 ThrowMath.OrientationFor(release.Velocity, release.HyzerDegrees, release.NoseDegrees, spinSign));
             _rb.isKinematic = false;
+            _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.freezeRotation = true;     // attitude is driven by the flight model while airborne
             _rb.linearVelocity = release.Velocity;
             _rb.angularVelocity = Vector3.zero;
@@ -75,9 +84,40 @@ namespace DiscGolf.Flight
             Current = State.Flying;
         }
 
+        /// <summary>The basket caught the disc: stop it in the tray and count it as landed.</summary>
+        public void Catch(Vector3 restPoint, Quaternion restRotation)
+        {
+            if (!IsLoose) return;
+            InBasket = true;
+            _rb.linearVelocity = Vector3.zero;
+            _rb.angularVelocity = Vector3.zero;
+            Park();
+            transform.SetPositionAndRotation(restPoint, restRotation);
+            Current = State.Resting;
+            Landed?.Invoke(this);
+        }
+
+        /// <summary>
+        /// Stop simulating and stay put. Interpolation is turned off: an interpolated kinematic body
+        /// keeps its world pose, so it would ignore the course moving under it (the disc looked
+        /// glued to the player while the course slid to the next lie).
+        /// </summary>
+        void Park()
+        {
+            _rb.interpolation = RigidbodyInterpolation.None;
+            _rb.isKinematic = true;
+        }
+
+        /// <summary>Chains slowed the disc but didn't hold it.</summary>
+        public void Slow(float factor)
+        {
+            if (!IsLoose) return;
+            _rb.linearVelocity *= factor;
+        }
+
         void FixedUpdate()
         {
-            if (Current == State.Held) return;
+            if (Current == State.Held || _rb.isKinematic) return;
             float dt = Time.fixedDeltaTime;
             _rb.AddForce(Gravity * _rb.mass, ForceMode.Force);
 
@@ -97,6 +137,7 @@ namespace DiscGolf.Flight
                     if (_restTimer > 0.5f && Current != State.Resting)
                     {
                         Current = State.Resting;
+                        Park();
                         Landed?.Invoke(this);
                     }
                 }
@@ -107,7 +148,7 @@ namespace DiscGolf.Flight
             if (transform.position.y < -50f && Current != State.Resting)
             {
                 Current = State.Resting;
-                _rb.isKinematic = true;
+                Park();
                 Landed?.Invoke(this);
             }
         }
@@ -156,9 +197,19 @@ namespace DiscGolf.Flight
             if (Current != State.Flying) return;
             Current = State.Rolling;
             _rb.freezeRotation = false;
-            _rb.angularVelocity = transform.up * (_spinRps * Mathf.PI * 2f * -0.2f);
-            _rb.linearDamping = 0.6f;
-            _rb.angularDamping = 1.5f;
+            // How much the disc stands on its edge: 0 = flat, 1 = upright.
+            Vector3 n = transform.up;
+            float edge = 1f - Mathf.Abs(Vector3.Dot(n, Vector3.up));
+            // On its edge it rolls: turn it about its own axis at the speed that matches its travel
+            // (no slipping), in the direction it is moving. Flat, it keeps a little of its spin.
+            Vector3 v = _rb.linearVelocity;
+            Vector3 rollW = Vector3.Cross(Vector3.up, v) / Radius;
+            float roll = Vector3.Dot(rollW, n) * Mathf.Clamp01((edge - 0.25f) * 2f);
+            float spin = _spinRps * Mathf.PI * 2f * -0.2f * (1f - edge);
+            _rb.angularVelocity = n * (roll + spin);
+            _rb.linearDamping = Mathf.Lerp(0.6f, 0.08f, edge);
+            _rb.angularDamping = Mathf.Lerp(1.5f, 0.15f, edge);
+            if (edge > 0.5f) Debug.Log($"[DISX] Disc landed on its edge ({edge:0.00}), rolling at {v.magnitude:0.0} m/s");
         }
     }
 }

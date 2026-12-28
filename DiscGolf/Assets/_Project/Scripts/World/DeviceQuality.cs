@@ -1,0 +1,166 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.XR;
+
+namespace DiscGolf.World
+{
+    /// <summary>
+    /// Picks how much detail the headset can carry. The world itself is the same everywhere; the
+    /// tiers change density, distance, shadows, render scale and foveation.
+    ///   Ultra: PICO Space Pro (the hero version, 90 Hz, eye-tracked foveation).
+    ///   Full:  Quest 3 / 3S and the PICO 4 family.
+    ///   Light: Quest 2 and the PICO emulator, our everyday test devices.
+    /// The Space Pro is recognised the way PICO's own SDK does it (PXR_PerformancePack): its product
+    /// name starts with "swan", the device's code name (Project Swan). As a fallback any Adreno 8xx
+    /// GPU counts as Ultra. Every launch logs the strings it decided from.
+    /// </summary>
+    public static class DeviceQuality
+    {
+        public enum Tier { Light, Full, Ultra }
+
+        /// <summary>Set by tools (snapshots, tests) to render as a given headset would.</summary>
+        public static Tier? Forced;
+
+        /// <summary>The device strings the tier was chosen from (for the log and the readout).</summary>
+        public static string DeviceDescription { get; private set; } = "";
+
+        public static Tier Current
+        {
+            get
+            {
+                if (Forced.HasValue) return Forced.Value;
+                if (Application.isEditor) return Tier.Full;
+                return Detect(out _);
+            }
+        }
+
+        static Tier Detect(out string why)
+        {
+            string product = PicoProductName();
+            string model = SystemInfo.deviceModel ?? "", name = SystemInfo.deviceName ?? "", gpu = SystemInfo.graphicsDeviceName ?? "";
+            DeviceDescription = $"model '{model}', name '{name}', product '{product}', GPU '{gpu}'";
+            string all = (model + " " + name + " " + product + " " + gpu).ToLowerInvariant();
+            string p = product.ToLowerInvariant();
+
+            // The PICO emulator (and any Android emulator) stays Light: it proves things run, not speed.
+            if (all.Contains("emulator") || all.Contains("ranchu") || all.Contains("goldfish") || all.Contains("sdk_gphone") ||
+                all.Contains("swiftshader") || all.Contains("virgl") || all.Contains("gfxstream"))
+            { why = "emulator"; return Tier.Light; }
+            if (p.StartsWith("swan") || all.Contains("space pro") || all.Contains(" swan")) { why = "PICO Space Pro"; return Tier.Ultra; }
+            if (all.Contains("adreno (tm) 8")) { why = "Adreno 8xx GPU"; return Tier.Ultra; }
+            if (all.Contains("quest 3") || all.Contains("eureka") || all.Contains("panther")) { why = "Quest 3 / 3S"; return Tier.Full; }
+            if (all.Contains("pico 4") || all.Contains("a8150") || all.Contains("a9210") || all.Contains("sparrow")) { why = "PICO 4 family"; return Tier.Full; }
+            if (all.Contains("adreno (tm) 740") || all.Contains("adreno (tm) 750")) { why = "XR2 Gen 2 GPU"; return Tier.Full; }
+            why = "default";
+            return Tier.Light;
+        }
+
+        static string PicoProductName()
+        {
+#if ENABLE_PICO_OPENXR_SDK && !UNITY_EDITOR
+            try { return ByteDance.PICO.XR.PXR_Plugin.System.UPxr_GetProductName() ?? ""; }
+            catch (System.Exception) { return ""; }   // the Quest build has no PICO runtime
+#else
+            return "";
+#endif
+        }
+
+        /// <summary>Detail of the generated world for a tier. Plain numbers, so a recipe can cap them later.</summary>
+        public static void ApplyWorld(WorldGenerator world, Tier tier)
+        {
+            if (world == null) return;
+            world.CellSize = tier == Tier.Light ? 6f : 4f;
+            world.MaxPines = tier == Tier.Ultra ? 1600 : tier == Tier.Full ? 1200 : 620;   // Tim asked for a denser forest; Light unchanged
+            world.MaxGrassClumps = tier == Tier.Ultra ? 16000 : tier == Tier.Full ? 12000 : 6500;
+            world.MaxUndergrowth = tier == Tier.Ultra ? 1200 : tier == Tier.Full ? 900 : 550;
+            world.CurvedGrass = tier != Tier.Light;
+            world.LifeButterflies = tier == Tier.Ultra ? 8 : tier == Tier.Full ? 6 : 3;
+            world.LifeBirds = tier == Tier.Light ? 6 : 9;
+            world.LifePollen = tier == Tier.Ultra ? 70 : tier == Tier.Full ? 50 : 24;
+            world.NearTreeDistance = tier == Tier.Ultra ? 100f : tier == Tier.Full ? 80f : 60f;
+        }
+
+        public static float ShadowDistance(Tier tier) => tier == Tier.Ultra ? 110f : tier == Tier.Full ? 90f : 50f;
+        /// <summary>Eye-buffer scale. The Space Pro value is PICO's recommendation with eye-tracked foveation.</summary>
+        public static float RenderScale(Tier tier) => tier == Tier.Ultra ? 1.15f : tier == Tier.Full ? 1.2f : 1.0f;
+        /// <summary>Foveation strength, 0 (off) to 1 (strongest).</summary>
+        public static float Foveation(Tier tier) => tier == Tier.Ultra ? 0.66f : tier == Tier.Full ? 0.33f : 0.66f;
+
+        /// <summary>Sets the world detail and the rendering for this device.</summary>
+        public static void Apply(WorldGenerator world)
+        {
+            Tier detected = Detect(out string why);   // always, so the log names the device
+            var tier = Forced ?? (Application.isEditor ? Tier.Full : detected);
+            ApplyWorld(world, tier);
+            if (!Application.isEditor) ApplyRendering(tier);
+            Debug.Log($"[DISX] Quality: {tier} ({(Forced.HasValue ? "forced" : Application.isEditor ? "editor" : why)}) for {DeviceDescription}");
+        }
+
+        /// <summary>Shadow distance, render scale, MSAA and foveation. Changes the pipeline asset, so tools restore it.</summary>
+        public static void ApplyRendering(Tier tier)
+        {
+            if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+            {
+                urp.shadowDistance = ShadowDistance(tier);
+                urp.renderScale = RenderScale(tier);
+                urp.msaaSampleCount = 4;
+                // Crisp, steady shadows near the player: a second cascade and a finer map where the GPU
+                // has room (Quest 3, PICO 4, Space Pro). Two cascades on every tier: the pipeline asset has
+                // two, and the build keeps only the shader variants for the asset's own count.
+                urp.shadowCascadeCount = 2;
+                urp.cascade2Split = tier == Tier.Ultra ? 0.2f : 0.25f;
+                urp.mainLightShadowmapResolution = tier == Tier.Light ? 1024 : 2048;
+            }
+            if (!Application.isEditor) ApplyFoveation(tier);
+        }
+
+        static readonly List<XRDisplaySubsystem> s_Displays = new List<XRDisplaySubsystem>();
+
+        /// <summary>
+        /// Foveated rendering: sharp where you look (or in the middle of the lens), cheaper toward
+        /// the edges. Quest uses Unity's OpenXR foveation (SRP foveation API); PICO uses its own
+        /// OpenXR foveation feature, eye-tracked where the headset supports it.
+        /// </summary>
+        public static void ApplyFoveation(Tier tier)
+        {
+            float level = Foveation(tier);
+            string how = "none";
+            SubsystemManager.GetSubsystems(s_Displays);
+            foreach (var d in s_Displays)
+            {
+                if (!d.running) continue;
+                d.foveatedRenderingFlags = tier == Tier.Ultra ? XRDisplaySubsystem.FoveatedRenderingFlags.GazeAllowed : XRDisplaySubsystem.FoveatedRenderingFlags.None;
+                d.foveatedRenderingLevel = level;
+                how = $"display subsystem level {level:0.00}";
+            }
+#if ENABLE_PICO_OPENXR_SDK && !UNITY_EDITOR
+            try
+            {
+                // Only in the PICO build: on Quest Unity's own feature enables the same extension, and
+                // PICO's call then has no session to talk to (XR_ERROR_HANDLE_INVALID).
+                var picoFeature = UnityEngine.XR.OpenXR.OpenXRSettings.Instance != null
+                    ? UnityEngine.XR.OpenXR.OpenXRSettings.Instance.GetFeature<ByteDance.PICO.OpenXR.FoveationFeature>() : null;
+                if (picoFeature != null && picoFeature.enabled && ByteDance.PICO.OpenXR.FoveationFeature.isExtensionEnable)
+                {
+                    var picoLevel = level >= 0.6f ? ByteDance.PICO.OpenXR.FoveationFeature.FoveatedRenderingLevel.Medium : ByteDance.PICO.OpenXR.FoveationFeature.FoveatedRenderingLevel.Low;
+                    bool eye = tier == Tier.Ultra && ByteDance.PICO.OpenXR.FoveationFeature.supportsFoveationEyeTracked;
+                    if (eye)
+                    {
+                        // The SDK sets this from the project settings at session start; the call is
+                        // internal to it, so reach it by name.
+                        var m = typeof(ByteDance.PICO.OpenXR.FoveationFeature).GetMethod("PICO_setFoveationEyeTracked",
+                            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                        m?.Invoke(null, new object[] { true });
+                    }
+                    ByteDance.PICO.OpenXR.FoveationFeature.foveatedRenderingLevel = picoLevel;
+                    how += $"; PICO {(eye ? "eye-tracked" : "fixed")} {picoLevel}";
+                }
+            }
+            catch (System.Exception e) { how += " (PICO foveation failed: " + e.GetType().Name + ")"; }
+#endif
+            Debug.Log($"[DISX] Foveation: {tier}: {how}");
+        }
+    }
+}

@@ -13,16 +13,16 @@ MonoBehaviour:
   m_Name: PICOProjectSetting
   m_EditorClassIdentifier: 
   useContentProtect: 0
-  isEyeTracking: 0
+  isEyeTracking: 1
   MRSafeguard: 0
   isHandTracking: 1
   isEyeTrackingCalibration: 0
   highFrequencyHand: 0
   displayFrequency: 0
   contentProtectFlags: 0
-  foveationEnable: 0
+  foveationEnable: 1
   foveatedRenderingMode: 0
-  foveatedRenderingLevel: 0
+  foveatedRenderingLevel: 2
   isSubsampledEnabled: 0
   handTrackingSupportType: 0
   systemSplashScreen: {fileID: 0}
