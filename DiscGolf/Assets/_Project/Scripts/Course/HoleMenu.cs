@@ -33,6 +33,43 @@ namespace DiscGolf.Course
         }
 
         readonly List<Button> _buttons = new List<Button>();
+        public static readonly List<HoleMenu> All = new List<HoleMenu>();
+        void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        void OnDisable() { All.Remove(this); }
+
+        /// <summary>
+        /// Press the nearest button this ray points at (pinch or trigger with a pointer: the PICO
+        /// emulator, a controller ray, a hand ray). Returns false when it points at none.
+        /// </summary>
+        public static bool PressByRay(Ray ray)
+        {
+            HoleMenu bestMenu = null; Button best = null; float bestT = 4f;
+            foreach (var m in All)
+                foreach (var b in m._buttons)
+                {
+                    if (!b.Root.gameObject.activeInHierarchy) continue;
+                    Vector3 o = b.Root.InverseTransformPoint(ray.origin);
+                    Vector3 d = b.Root.InverseTransformDirection(ray.direction);
+                    Vector3 half = new Vector3(b.Size.x * 0.5f + 0.01f, b.Size.y * 0.5f + 0.01f, b.Size.z * 0.5f + 0.02f);
+                    float tMin = 0f, tMax = float.MaxValue; bool hit = true;
+                    for (int i = 0; i < 3 && hit; i++)
+                    {
+                        if (Mathf.Abs(d[i]) < 1e-6f) { if (Mathf.Abs(o[i]) > half[i]) hit = false; continue; }
+                        float t1 = (-half[i] - o[i]) / d[i], t2 = (half[i] - o[i]) / d[i];
+                        if (t1 > t2) { float s = t1; t1 = t2; t2 = s; }
+                        tMin = Mathf.Max(tMin, t1); tMax = Mathf.Min(tMax, t2);
+                        if (tMin > tMax) hit = false;
+                    }
+                    float dist = tMin * b.Root.TransformVector(d).magnitude;
+                    if (hit && dist < bestT) { bestT = dist; best = b; bestMenu = m; }
+                }
+            if (best == null || Time.time <= bestMenu._cooldownUntil) return best != null;
+            bestMenu._cooldownUntil = Time.time + 0.8f;
+            best.FlashUntil = Time.time + 0.25f;
+            Debug.Log($"[DISX] Button pointed and pressed: {best.Root.name}");
+            best.OnPress?.Invoke();
+            return true;
+        }
         Transform _completePanel, _palmMenu;
         bool _completeShown;
         TextMesh _nextLabel, _palmNextLabel;

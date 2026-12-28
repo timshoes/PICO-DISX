@@ -121,6 +121,9 @@ namespace DiscGolf.Throwing
                 SelectedType = SelectedType == ThrowType.Backhand ? ThrowType.Forehand : ThrowType.Backhand;
             if (_cycleDisc.WasPressedThisFrame() && Hub.Bag != null) Hub.Bag.CycleSelection();
 
+            // A pinch or trigger while pointing at a card or hole button presses it, never throws.
+            if (!_pressed && _press.WasPressedThisFrame() && TryGetAimRay(out var menuRay) && DiscGolf.Course.HoleMenu.PressByRay(menuRay)) return;
+
             if (Hub.ThrowsLocked && !_pressed)
             {
                 // One throw at a time: wait until the player is at the lie.

@@ -36,6 +36,8 @@ namespace DiscGolf.Course
         public float SlideDelay = 0.8f;
         [Tooltip("How far behind the disc (toward the tee side of the basket line) the player ends up, m.")]
         public float StandBehindLie = 0.5f;
+        [Tooltip("Never stand closer than this to the basket after a throw (m).")]
+        public float MinBasketStand = 2.2f;
         [Tooltip("Where you stand on the tee: this far behind its centre, m.")]
         public float TeeStandBack = 0.8f;
 
@@ -384,7 +386,8 @@ namespace DiscGolf.Course
             _fromPos = CourseRoot.position;
             _fromRot = CourseRoot.rotation;
             // Stand just behind the disc, on the line from the basket, so it is in front of you.
-            Place(lie, StandBehindLie, out _toPos, out _toRot);
+            // Near the basket, step back so a tap-in has the basket in view, not in your face.
+            Place(lie, Mathf.Max(StandBehindLie, MinBasketStand - toBasket.magnitude), out _toPos, out _toRot);
             _slideStartTime = Time.time + SlideDelay;
             _slideSeconds = SlideSeconds;
             _sliding = true;
@@ -421,6 +424,8 @@ namespace DiscGolf.Course
                 Vector3 look = Scoreboard.transform.position - Rig.HeadPosition;
                 look.y = 0f;
                 if (look.sqrMagnitude > 1e-4f) Scoreboard.transform.rotation = Quaternion.LookRotation(look);
+                // Readable from the tee, not a wall of text when you stand at the basket.
+                Scoreboard.transform.localScale = Vector3.one * Mathf.Clamp(look.magnitude / 18f, 0.2f, 1f);
             }
         }
 
