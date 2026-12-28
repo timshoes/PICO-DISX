@@ -105,6 +105,10 @@ namespace DiscGolf.Throwing
         /// Called by a source when the disc leaves the hand. <paramref name="release"/> carries the
         /// raw measured velocity; forgiveness is applied here.
         /// </summary>
+        /// <summary>Raised when a strong swing let the disc go by itself at its apex.</summary>
+        public event System.Action AutoReleased;
+        public void NoteAutoRelease() => AutoReleased?.Invoke();
+
         public void Submit(ThrowRelease release, DiscFlight disc)
         {
             float rawSpeed = release.RawVelocity.magnitude;

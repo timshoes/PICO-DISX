@@ -103,5 +103,63 @@ namespace DiscGolf.Throwing
             velocity = sum / weightSum;
             return true;
         }
+
+        // Step velocity i (from sample i-1 to i), clamped.
+        bool Step(int i, float maxSpeed, out Vector3 v)
+        {
+            v = Vector3.zero;
+            if (i < 1 || i >= _samples.Count) return false;
+            double dt = _samples[i].Time - _samples[i - 1].Time;
+            if (dt < 1e-4 || dt > 0.25) return false;
+            v = (_samples[i].Position - _samples[i - 1].Position) / (float)dt;
+            if (v.magnitude > maxSpeed) v = v.normalized * maxSpeed;
+            return true;
+        }
+
+        // Step velocity i, median-filtered with its neighbours component by component: a one-frame
+        // tracking glitch (a jump out and back) cancels instead of reading as a fast swing.
+        bool Smoothed(int i, float maxSpeed, out Vector3 v)
+        {
+            v = Vector3.zero;
+            if (!Step(i, maxSpeed, out var b)) return false;
+            bool ha = Step(i - 1, maxSpeed, out var a), hc = Step(i + 1, maxSpeed, out var c);
+            if (!ha && !hc) { v = b; return true; }
+            // The newest step has no follower yet: trust it if it agrees with the one before.
+            if (!hc) { v = Vector3.Dot(a, b) > 0f ? b : a; return true; }
+            if (!ha) a = c;
+            v = new Vector3(Med(a.x, b.x, c.x), Med(a.y, b.y, c.y), Med(a.z, b.z, c.z));
+            return true;
+        }
+
+        static float Med(float a, float b, float c) => Mathf.Max(Mathf.Min(a, b), Mathf.Min(Mathf.Max(a, b), c));
+
+        /// <summary>Fastest glitch-filtered speed in the last <paramref name="seconds"/>, and when it happened.</summary>
+        public float SmoothedPeak(double now, float seconds, float maxSpeed, out double peakTime)
+        {
+            float peak = 0f; peakTime = now;
+            for (int i = 1; i < _samples.Count; i++)
+            {
+                if (_samples[i].Time > now + 1e-6 || now - _samples[i].Time > seconds) continue;
+                if (!Smoothed(i, maxSpeed, out var v)) continue;
+                float s = v.magnitude;
+                if (s > peak) { peak = s; peakTime = _samples[i].Time; }
+            }
+            return peak;
+        }
+
+        /// <summary>Mean glitch-filtered velocity of the steps within <paramref name="half"/> seconds of <paramref name="at"/>.</summary>
+        public bool SmoothedVelocity(double at, float half, float maxSpeed, out Vector3 velocity)
+        {
+            velocity = Vector3.zero; int n = 0;
+            for (int i = 1; i < _samples.Count; i++)
+            {
+                if (System.Math.Abs(_samples[i].Time - at) > half) continue;
+                if (!Smoothed(i, maxSpeed, out var v)) continue;
+                velocity += v; n++;
+            }
+            if (n == 0) return false;
+            velocity /= n;
+            return true;
+        }
     }
 }

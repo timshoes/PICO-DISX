@@ -22,14 +22,8 @@ namespace DiscGolf.Throwing
         public float VelocityWindowSeconds = 0.1f;
         [Tooltip("If tracking is lost for longer than this while holding a still disc, the disc goes back.")]
         public float LostTrackingGrace = 0.3f;
-        [Tooltip("A swing at least this fast (m/s) throws when tracking drops or the arm brakes, even if the grip still reads closed.")]
-        public float AutoReleaseSpeed = 5f;
-        [Tooltip("Follow-through: release when the hand slows below this fraction of the swing's peak.")]
-        [Range(0.1f, 0.9f)] public float FollowThroughFraction = 0.6f;
-        [Tooltip("During a fast forward swing, a grip below this already counts as letting go (0 = off).")]
-        [Range(0f, 1f)] public float EarlyReleaseGrip = 0.85f;
-        [Tooltip("How fast (m/s) the swing must be for the early release.")]
-        public float EarlyReleaseSpeed = 3f;
+        [Tooltip("When the disc leaves the hand: by itself at the apex of a strong swing, as the grip opens mid-swing, or when fully open.")]
+        public ReleaseJudge Judge = new ReleaseJudge();
 
         [Header("How the disc sits in the hand")]
         public Vector3 HoldPositionOffset = new Vector3(0f, -0.03f, 0.06f);
@@ -94,6 +88,7 @@ namespace DiscGolf.Throwing
         {
             if (!IsActiveSource) return;
             double now = Time.timeAsDouble;
+            Judge.MaxSpeed = Hub.WobbleClampSpeed;
 
             Tracked = TryGetPalm(out var palm, out var palmNormal);
             if (!Tracked)
@@ -101,8 +96,8 @@ namespace DiscGolf.Throwing
                 if (Held != null)
                 {
                     // Tracking usually drops in the fastest part of a throw: treat that as the release.
-                    float peak = _window.PeakSpeed(now, 0.25f, Hub.WobbleClampSpeed, out double peakTime);
-                    if (peak >= AutoReleaseSpeed && MovingForward(peakTime)) { Release(peakTime, "tracking lost mid-swing"); return; }
+                    var lost = Judge.Step(now, false, Grip, false, Rig != null ? Rig.BodyForward : Vector3.forward, _lastGrabPoint);
+                    if (lost.Kind != ReleaseJudge.Kind.None) { Release(lost); return; }
                     // Otherwise keep holding: the disc waits in the hand until tracking comes back.
                     _lostTime += Time.deltaTime;
                 }
@@ -147,26 +142,12 @@ namespace DiscGolf.Throwing
             // Holding: the disc follows the hand, and the window records the grab point.
             var hold = FlyPose(HoldPose(palm, palmNormal));
             Held.transform.SetPositionAndRotation(hold.position, hold.rotation);
+            Vector3 bodyFwd = Rig != null ? Rig.BodyForward : Vector3.forward;
             _window.Add(now, grabPoint);
-
-            if (!_gripLatched) { Release(now, "grip opened"); return; }
-
-            // Letting go mid-swing: in a real throw the fingers open while the arm is still fast. As soon
-            // as the grip starts to open during a fast forward swing, that is the release; no waiting
-            // for a fully open, clearly seen hand (that made the disc feel stuck to the hand).
-            if (EarlyReleaseGrip > 0f && Grip < EarlyReleaseGrip)
-            {
-                float fast = _window.PeakSpeed(now, 0.12f, Hub.WobbleClampSpeed, out double fastTime);
-                if (fast >= EarlyReleaseSpeed && MovingForward(fastTime)) { Release(now, "grip opening mid-swing"); return; }
-            }
-
-            // Follow-through: a fast swing that has clearly braked has already let go in real life.
-            float swingPeak = _window.PeakSpeed(now, 0.3f, Hub.WobbleClampSpeed, out double swingPeakTime);
-            if (swingPeak >= AutoReleaseSpeed && now - swingPeakTime > 0.03 && MovingForward(swingPeakTime))
-            {
-                float current = _window.PeakSpeed(now, 0.035f, Hub.WobbleClampSpeed, out _);
-                if (current < swingPeak * FollowThroughFraction) Release(swingPeakTime, "follow-through");
-            }
+            Judge.Add(now, grabPoint, hold.rotation * Vector3.up, bodyFwd);
+            if (_flyT < 1f) return;  // still flying in from the ground
+            var d = Judge.Step(now, true, Grip, !_gripLatched, bodyFwd, grabPoint);
+            if (d.Kind != ReleaseJudge.Kind.None) Release(d);
         }
 
         /// <summary>Is a point inside the headset cameras' comfortable tracking view?</summary>
@@ -177,15 +158,6 @@ namespace DiscGolf.Throwing
             Vector3 to = point - head;
             if (to.magnitude < MinViewDistance) return false;
             return Vector3.Angle(Rig.Head.transform.forward, to) < HandViewAngle;
-        }
-
-        /// <summary>The swing around <paramref name="at"/> heads toward the target, not back into the reach-back.</summary>
-        bool MovingForward(double at)
-        {
-            if (!_window.TryEstimate(at, VelocityWindowSeconds, Hub.WobbleClampSpeed, out var v, out _)) return false;
-            Vector3 fwd = Rig != null ? Rig.BodyForward : Vector3.forward;
-            Vector3 flat = Vector3.ProjectOnPlane(v, Vector3.up);
-            return flat.magnitude > 1e-3f && Vector3.Dot(flat.normalized, fwd) > 0.5f;
         }
 
         /// <summary>Is the hand reaching toward <paramref name="target"/> (seen from the head)?</summary>
@@ -236,6 +208,7 @@ namespace DiscGolf.Throwing
                     HoveringDisc = null;
                 }
                 _window.Clear();
+                Judge.Begin(Time.timeAsDouble);
                 return;
             }
             // A hand in the bag takes from the bag (and the disc on the ground goes back in).
@@ -245,6 +218,7 @@ namespace DiscGolf.Throwing
                 Held = disc;
                 _flyT = 1f;
                 _window.Clear();
+                Judge.Begin(Time.timeAsDouble);
                 return;
             }
             // The disc on the ground at your lie can be picked up, or reached for: it flies to the hand.
@@ -255,35 +229,28 @@ namespace DiscGolf.Throwing
             Hub.PickUpLieDisc();
             Held = lie;
             _window.Clear();
+            Judge.Begin(Time.timeAsDouble);
             _flyFrom = new Pose(lie.transform.position, lie.transform.rotation);
             _flyT = close ? 1f : 0f;
             Debug.Log($"[DISX] {Mode}: picked up {lie.Spec.Name} from the ground{(close ? "" : " (flew to the hand)")}");
         }
 
-        void Release(double at, string reason)
+        void Release(ReleaseJudge.Decision d)
         {
             var disc = Held;
             Held = null;
             _gripLatched = false;
+            string reason = d.Reason;
             LastReleaseReason = reason;
-            bool ok = _window.TryEstimate(at, VelocityWindowSeconds, Hub.WobbleClampSpeed, out var v, out _);
-            // People let go as the arm starts to slow, a moment after its fastest point. Opening the
-            // grip (a button or a pinch) lags that, so the throw carries the speed of the fastest
-            // forward moment just before the release, not the slower speed at the instant it opened.
-            if (ok && (reason == "grip opened" || reason == "grip opening mid-swing"))
-            {
-                float peak = _window.PeakSpeed(at, 0.22f, Hub.WobbleClampSpeed, out double peakTime);
-                if (peak > 1.5f && MovingForward(peakTime) && _window.TryEstimate(peakTime, VelocityWindowSeconds, Hub.WobbleClampSpeed, out var vp, out _) && vp.magnitude > v.magnitude)
-                {
-                    Debug.Log($"[DISX] {Mode}: release speed {v.magnitude:0.0} m/s, using the swing's peak {vp.magnitude:0.0} m/s");
-                    v = vp;
-                }
-            }
+            bool ok = d.HasVelocity;
+            Vector3 v = d.Velocity;
+            double at = d.Time;
+            if (d.Kind == ReleaseJudge.Kind.Apex) Hub.NoteAutoRelease();
             float travel = _window.PathLength(at, 0.4f);
             Vector3 bodyFwd = Rig != null ? Rig.BodyForward : Vector3.forward;
             var type = ThrowMath.Classify(v, _lastPalmNormal, travel, bodyFwd, RightHanded);
             float spin = ThrowMath.SpinRps(v.magnitude * Hub.ArmSpeedScale, type, RightHanded);
-            ThrowMath.ReleaseAngles(v, disc.transform.up, spin, out float hyzer, out float nose);
+            ThrowMath.ReleaseAngles(v, d.DiscUp, spin, out float hyzer, out float nose);
 
             var release = new ThrowRelease
             {
@@ -297,7 +264,7 @@ namespace DiscGolf.Throwing
                 Source = Mode,
                 IsPractice = !ok,
             };
-            Debug.Log($"[DISX] {Mode}: release ({reason})");
+            Debug.Log($"[DISX] {Mode}: release ({reason}) at {v.magnitude:0.0} m/s, swing peak {d.PeakSpeed:0.0}");
             _window.Clear();
             Hub.Submit(release, disc);
         }
