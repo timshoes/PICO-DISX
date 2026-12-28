@@ -72,9 +72,10 @@ namespace DiscGolf.World
         {
             if (world == null) return;
             world.CellSize = tier == Tier.Light ? 6f : 4f;
-            world.MaxPines = tier == Tier.Ultra ? 1400 : tier == Tier.Full ? 1050 : 620;
+            world.MaxPines = tier == Tier.Ultra ? 1600 : tier == Tier.Full ? 1200 : 620;   // Tim asked for a denser forest; Light unchanged
             world.MaxGrassClumps = tier == Tier.Ultra ? 16000 : tier == Tier.Full ? 12000 : 6500;
             world.MaxUndergrowth = tier == Tier.Ultra ? 1200 : tier == Tier.Full ? 900 : 550;
+            world.CurvedGrass = tier != Tier.Light;
             world.NearTreeDistance = tier == Tier.Ultra ? 100f : tier == Tier.Full ? 80f : 60f;
         }
 

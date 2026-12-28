@@ -32,6 +32,7 @@ Shader "DiscGolf/Foliage"
                 float _HazeDistance;
             CBUFFER_END
 
+            #include "DisxWind.hlsl"
             float3 Sway(float3 positionWS, float2 sway)
             {
                 if (sway.x <= 0.0) return positionWS;
@@ -41,7 +42,7 @@ Shader "DiscGolf/Foliage"
                 float2 dir = speed > 0.01 ? w / speed : float2(0.8, 0.6);
                 float t = _Time.y;
                 float phase = dot(pc.xz, float2(0.13, 0.09));
-                float gust = sin(t * 0.35 + pc.x * 0.01) * 0.5 + 0.5;
+                float gust = DisxGust(pc.xz, dir, t);
                 float push = (0.35 + 0.65 * gust) * (0.6 + saturate(speed / 4.0));
                 float wave = sin(t * 1.6 + phase) * 0.7 + sin(t * 4.1 + phase * 2.7) * 0.3;
                 float2 off = dir * sway.x * push * (0.55 + wave * 0.6);

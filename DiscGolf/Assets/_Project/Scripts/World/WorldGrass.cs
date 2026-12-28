@@ -13,10 +13,35 @@ namespace DiscGolf.World
     {
         [Tooltip("Grass clumps scattered around the holes (fewer on lighter headsets).")]
         public int MaxGrassClumps = 12000;
+        [Tooltip("Blades bend in two segments (three triangles) instead of one straight triangle. Off on the lightest headsets.")]
+        public bool CurvedGrass = true;
+
+        static bool s_curved = true;
+
+        /// <summary>Wildflower drifts: 0 outside a drift, up to 1 in its heart (course space).</summary>
+        float FlowerDrift(float x, float z) => Smooth(0.44f, 0.6f, Fbm(x * 0.045f + 31f, z * 0.045f - 17f, 2));
+
+        /// <summary>The colour of the drift at a point: each drift is mostly one kind of flower.</summary>
+        Color DriftColour(float x, float z, Area area, float r)
+        {
+            float k = Fbm(x * 0.02f - 5f, z * 0.02f + 23f, 2);
+            Color c;
+            if (area == Area.Overlook || area == Area.DesertRiver)
+                c = k < 0.45f ? new Color(0.98f, 0.42f, 0.04f) : (k < 0.6f ? new Color(0.96f, 0.76f, 0.06f) : new Color(0.40f, 0.24f, 0.78f));   // poppies, gold, lupin
+            else
+                c = k < 0.42f ? new Color(0.40f, 0.24f, 0.78f) : (k < 0.58f ? new Color(0.96f, 0.76f, 0.06f) : (k < 0.7f ? new Color(0.95f, 0.94f, 0.90f) : new Color(0.90f, 0.30f, 0.55f)));
+            // A few strays of another kind in every drift.
+            if (r < 0.12f) c = Color.Lerp(c, new Color(0.95f, 0.94f, 0.90f), 0.8f);
+            return c;
+        }
 
         IEnumerator BuildGrass(Transform parent)
         {
             if (!HasCourse || MaxGrassClumps <= 0) yield break;
+            s_curved = CurvedGrass;
+            Recipe.ClampPlants();
+            float grassScale = Recipe.GrassHeight, flowers = Recipe.FlowerDensity;
+            int flowersPlaced = 0;
             var rnd = new System.Random(Recipe.Seed * 7 + 3);
             float R() => (float)rnd.NextDouble();
             // Bounds of the course plus a margin.
@@ -59,14 +84,22 @@ namespace DiscGolf.World
                     // Blades take the ground's own colour, a shade darker at the root and sunlit at the tip.
                     Color root = ground * 0.55f; root.a = 0.35f;
                     Color tip = Color.Lerp(ground * 1.25f, new Color(0.72f, 0.78f, 0.36f), 0.25f + 0.2f * R()); tip.a = 1f;
-                    float tall = Mathf.Lerp(0.30f, 0.70f, Smooth(4f, 30f, dist)) * (0.7f + 0.6f * R());
+                    float tall = Mathf.Lerp(0.30f, 0.70f, Smooth(4f, 30f, dist)) * (0.7f + 0.6f * R()) * grassScale;
                     Clump(b, at, rnd, 10, tall, 0.45f, root, tip, 0.2f);
-                    bool flowers = hole.Area == Area.Meadow || hole.Area == Area.Overlook || (hole.Area == Area.Falls && R() < 0.3f);
-                    if (flowers && R() < 0.45f)
+                    // Wildflowers grow in drifts of one kind, thickest in a drift's heart, as in a real
+                    // meadow; a few in the wetter areas, most in the open meadows.
+                    float areaShare = hole.Area == Area.Meadow || hole.Area == Area.Overlook ? 1f
+                        : (hole.Area == Area.Falls || hole.Area == Area.Pool || hole.Area == Area.Stream ? 0.45f : 0.15f);
+                    float drift = FlowerDrift(x, z) * areaShare * flowers;
+                    if (drift > 0.02f && R() < drift * 1.4f)
                     {
-                        Color petal = R() < 0.5f ? new Color(0.92f, 0.78f, 0.20f) : (R() < 0.6f ? new Color(0.56f, 0.40f, 0.78f) : new Color(0.95f, 0.93f, 0.88f));
-                        for (int k = 0, m = 1 + rnd.Next(3); k < m; k++)
-                            Flower(b, at + new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.4f, rnd, tall * (0.9f + 0.4f * R()), petal);
+                        Color petal = DriftColour(x, z, hole.Area, R());
+                        for (int k = 0, m = 2 + rnd.Next(3 + Mathf.RoundToInt(drift * 4f)); k < m; k++)
+                        {
+                            Color pk = Color.Lerp(petal, petal * 0.85f, R());
+                            Flower(b, at + new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.7f, rnd, tall * (0.75f + 0.45f * R()), pk);
+                            flowersPlaced++;
+                        }
                     }
                 }
                 placed++;
@@ -92,6 +125,29 @@ namespace DiscGolf.World
                 Clump(b, new Vector3(q.x, y - 0.02f, q.y), rnd, 6, 0.09f + 0.08f * R(), 0.3f, root, tip, 0.1f);
                 laid++;
             }
+            // Grass at your feet: a dense ring of short tufts round every tee, the place a player
+            // stands longest and looks down. Off the pad itself and the first stride in front.
+            foreach (var h in Course.Holes)
+            {
+                if (h.Area == Area.RedRock || h.Area == Area.SlotCanyon || h.Area == Area.DesertRiver) continue;
+                int ring = MaxGrassClumps / 40;
+                for (int k = 0; k < ring; k++)
+                {
+                    float a = R() * Mathf.PI * 2f, rr = Mathf.Lerp(1.6f, 7f, Mathf.Sqrt(R()));
+                    Vector2 q = h.Tee + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * rr;
+                    Vector2 rel = q - (h.Tee - h.Direction * 0.6f);
+                    float fwd = Vector2.Dot(rel, h.Direction), sideD = Mathf.Abs(rel.x * h.Direction.y - rel.y * h.Direction.x);
+                    if (Mathf.Abs(fwd) < 2.2f && sideD < 1.2f) continue;          // the pad
+                    if (InWater(q.x, q.y)) continue;
+                    float y = HeightAt(q.x, q.y);
+                    Color ground = GroundColor(q.x, q.y, y, Vector3.up, 1f);
+                    var key = new Vector2Int(Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.y / cell));
+                    if (!buckets.TryGetValue(key, out var b)) { b = (new List<Vector3>(), new List<Color>(), new List<int>(), new List<Vector3>()); buckets[key] = b; }
+                    Color root = ground * 0.6f; root.a = 0.4f;
+                    Color tip = Color.Lerp(ground * 1.2f, new Color(0.62f, 0.72f, 0.32f), 0.25f); tip.a = 1f;
+                    Clump(b, new Vector3(q.x, y - 0.02f, q.y), rnd, 7, (0.12f + 0.12f * R()) * grassScale, 0.35f, root, tip, 0.09f);
+                }
+            }
             var root2 = new GameObject("Ground Cover").transform;
             root2.SetParent(parent, false);
             foreach (var kv in buckets)
@@ -113,7 +169,7 @@ namespace DiscGolf.World
                 mesh.RecalculateBounds();
                 AddMesh("Grass " + kv.Key, root2, Own(mesh), LandscapeMaterial, false, false);
             }
-            Debug.Log($"[DISX] Ground cover: {placed} clumps in {buckets.Count} meshes");
+            Debug.Log($"[DISX] Ground cover: {placed} clumps, {flowersPlaced} flowers in drifts, {(s_curved ? "curved" : "straight")} blades, {buckets.Count} meshes");
         }
 
         /// <summary>A clump of thin, leaning blades, each a two-sided triangle.</summary>
@@ -127,8 +183,16 @@ namespace DiscGolf.World
                 Vector3 side = new Vector3(-d.z, 0f, d.x) * (width * 0.25f * (0.6f + 0.8f * R()));
                 Vector3 foot = at + d * (R() * spread * 0.35f);
                 float h = height * (0.6f + 0.6f * R());
-                Vector3 top = foot + d * (h * (0.25f + 0.45f * R())) + Vector3.up * h;
-                Tri(b, foot - side, foot + side, top, root, root, tip);
+                float lean = h * (0.25f + 0.45f * R());
+                Vector3 top = foot + d * lean + Vector3.up * h;
+                if (!s_curved) { Tri(b, foot - side, foot + side, top, root, root, tip); continue; }
+                // Two segments: the blade rises nearly straight, then arches over at the tip.
+                Vector3 mid = foot + d * (lean * 0.28f) + Vector3.up * (h * 0.6f);
+                Color midC = Color.Lerp(root, tip, 0.6f);
+                Vector3 s2 = side * 0.7f;
+                Tri(b, foot - side, foot + side, mid + s2, root, root, midC);
+                Tri(b, foot - side, mid + s2, mid - s2, root, midC, midC);
+                Tri(b, mid - s2, mid + s2, top, midC, midC, tip);
             }
         }
 
@@ -159,13 +223,13 @@ namespace DiscGolf.World
             Tri(b, at + new Vector3(-0.008f, 0f, 0f), at + new Vector3(0.008f, 0f, 0f), top, stem, stem, stem);
             petal.a = 1f;
             Color centre = Color.Lerp(petal, new Color(0.95f, 0.75f, 0.2f), 0.5f); centre.a = 1f;
-            float r = 0.045f + (float)rnd.NextDouble() * 0.03f;
+            float r = 0.06f + (float)rnd.NextDouble() * 0.05f;   // big enough to read from a few metres
             float spin = (float)rnd.NextDouble() * 6f;
             for (int i = 0; i < 5; i++)
             {
                 float a0 = spin + i / 5f * Mathf.PI * 2f, a1 = a0 + 0.6f;
-                Vector3 p0 = top + new Vector3(Mathf.Cos(a0), 0.15f, Mathf.Sin(a0)) * r;
-                Vector3 p1 = top + new Vector3(Mathf.Cos(a1), 0.15f, Mathf.Sin(a1)) * r;
+                Vector3 p0 = top + new Vector3(Mathf.Cos(a0), 0.75f, Mathf.Sin(a0)) * r;   // a cup, so it reads from the side
+                Vector3 p1 = top + new Vector3(Mathf.Cos(a1), 0.75f, Mathf.Sin(a1)) * r;
                 Tri(b, top, p0, p1, centre, petal, petal);
             }
         }

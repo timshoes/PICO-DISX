@@ -69,15 +69,19 @@ Shader "DiscGolf/Landscape"
                 float3 positionOS : TEXCOORD2;
                 float2 flags : TEXCOORD3;      // x: no strata, y: surface id (0 auto from colour, 1-9 a layer, 10 none)
                 float3 positionCourse : TEXCOORD4;
+                half sheen : TEXCOORD5;        // how far a gust has bent this blade over (0..1)
                 half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
+
+            #include "DisxWind.hlsl"
 
             Varyings vert(Attributes v)
             {
                 Varyings o;
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                o.sheen = 0;
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 if (v.sway.x > 0.0)
                 {
@@ -88,7 +92,9 @@ Shader "DiscGolf/Landscape"
                     float2 dir = speed > 0.01 ? w / speed : float2(0.8, 0.6);
                     float t = _Time.y;
                     float phase = dot(pc.xz, float2(0.13, 0.09));
-                    float gust = sin(t * 0.35 + pc.x * 0.01) * 0.5 + 0.5;
+                    float gust = DisxGust(pc.xz, dir, t);
+                    // Bent blades show their paler sides: a gust reads as a lighter wave running over the grass.
+                    o.sheen = saturate((gust - 0.5) * 2.2) * _DisxWindWaves * saturate(v.sway.x * 30.0);
                     float push = (0.35 + 0.65 * gust) * (0.6 + saturate(speed / 4.0));
                     float wave = sin(t * 1.6 + phase) * 0.7 + sin(t * 4.1 + phase * 2.7) * 0.3;
                     float2 off = dir * v.sway.x * push * (0.55 + wave * 0.6);
@@ -216,6 +222,7 @@ Shader "DiscGolf/Landscape"
                 half varnish = saturate((Patch(float2((p.x + p.z) * 0.08, p.y * 0.012)) - 0.45) * 3.0) * steep;
                 banded *= 1.0 - varnish * 0.32;
                 albedo = lerp(albedo, banded, sand);
+                albedo = lerp(albedo, albedo * 1.3 + half3(0.02, 0.025, 0.015), i.sheen * 0.7);
                 if (_DisxDebug > 3.5 && _DisxDebug < 4.5) return half4(sqrt(albedo), 1);
 
             #if defined(_SURFACES)
@@ -223,7 +230,7 @@ Shader "DiscGolf/Landscape"
                 // colour and slope: green is meadow, red is desert dirt or sandstone, grey or steep is
                 // rock, the rest forest floor.
                 float id = floor(i.flags.y + 0.5);
-                albedo *= 1.0 + detail * _DetailStrength * (id > 9.5 ? 0.45 : 0.35);   // plain grey pads: a light grain only (Tim)
+                albedo *= id > 9.5 ? 1.0 + (SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, (p.xz + p.y) * 2.3).r * 2.0 - 1.0) * 0.07 : 1.0 + detail * _DetailStrength * 0.35;   // plain grey pads: a light, fine grain only (Tim)
                 if (id < 9.5)
                 {
                     float3 nC = normalize(mul((float3x3)_DisxCourseFromWorld, n));
@@ -272,7 +279,8 @@ Shader "DiscGolf/Landscape"
                 {
                     half bmx = max(base.r, max(base.g, base.b)), bmn = min(base.r, min(base.g, base.b));
                     half greyRock = saturate((0.28 - (bmx - bmn) / max(bmx, 1e-3)) * 5.0) * (1.0 - foliage);
-                    half rock = max(greyRock, sand);
+                    half notPad = i.flags.y > 9.5 ? 0.0 : 1.0;   // tee pads stay plain grey (Tim)
+                    half rock = max(greyRock, sand) * notPad;
                     half upFace = saturate((n.y - 0.5) * 4.0);
                     half wall = saturate((0.8 - n.y) * 2.5);
                     // Water stains: long dark streaks down the walls, where rain runs off the rim.
@@ -294,10 +302,10 @@ Shader "DiscGolf/Landscape"
                     // Patches a few metres to tens of metres across on open ground (the scans no longer
                     // carry their own blotches): thicker and thinner grass, drier and damper soil.
                     half midN = Patch(p.xz * 0.031 + 0.3) * 0.6 + Patch(p.xz * 0.083 + 0.7) * 0.4;
-                    albedo *= 1.0 + (midN - 0.5) * 0.45 * (1.0 - wall);
+                    albedo *= 1.0 + (midN - 0.5) * 0.45 * (1.0 - wall) * notPad;
                     // Pebbles and litter on bare ground, only near the eye (no far-off sparkle).
                     float distE = length(GetCameraPositionWS() - i.positionWS);
-                    half bare = (1.0 - foliage) * (1.0 - wall) * (1.0 - greyRock) * saturate(1.0 - distE / 30.0) * _DisxSurface.w;
+                    half bare = (1.0 - foliage) * (1.0 - wall) * (1.0 - greyRock) * saturate(1.0 - distE / 30.0) * _DisxSurface.w * notPad;
                     half pb = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 1.9).r;
                     half pc = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 0.83 + 0.5).r;
                     albedo *= 1.0 + bare * (saturate((pb - 0.7) * 7.0) * 0.45 - saturate((pc - 0.74) * 7.0) * 0.4);
