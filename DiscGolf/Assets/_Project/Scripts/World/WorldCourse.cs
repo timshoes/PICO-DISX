@@ -599,6 +599,8 @@ namespace DiscGolf.World
                 if (_poolMaterial.HasProperty("_Deep")) _poolMaterial.SetColor("_Deep", new Color(0.02f, 0.42f, 0.44f));
                 if (_poolMaterial.HasProperty("_SkyColor")) _poolMaterial.SetColor("_SkyColor", new Color(0.55f, 0.88f, 0.86f));
                 if (_poolMaterial.HasProperty("_Flow")) _poolMaterial.SetVector("_Flow", new Vector4(0.05f, 0.08f, 0f, 0f));
+                if (_poolMaterial.HasProperty("_Shore")) _poolMaterial.SetFloat("_Shore", 1f);
+                if (_poolMaterial.HasProperty("_ShallowColor")) _poolMaterial.SetColor("_ShallowColor", new Color(0.42f, 0.60f, 0.50f));
             }
             const int seg = 28;
             var v = new List<Vector3> { new Vector3(centre.x, y, centre.y) };
@@ -612,6 +614,8 @@ namespace DiscGolf.World
             }
             var mesh = Own(new Mesh { name = name });
             mesh.SetVertices(v); mesh.SetTriangles(t, 0);
+            // Colour r: 1 in the middle, 0 at the rim: how deep the water is, for the shallows and foam.
+            var cols = new Color[v.Count]; cols[0] = Color.white; for (int i = 1; i < cols.Length; i++) cols[i] = Color.black; mesh.colors = cols;
             var n = new Vector3[v.Count]; for (int i = 0; i < n.Length; i++) n[i] = Vector3.up; mesh.normals = n;
             mesh.RecalculateBounds();
             AddMesh(name, parent, mesh, turquoise && _poolMaterial != null ? _poolMaterial : WaterMaterial, false, false);

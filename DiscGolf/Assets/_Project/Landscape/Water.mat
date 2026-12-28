@@ -31,10 +31,12 @@ Material:
     m_Floats:
     - _HazeDistance: 2200
     - _RippleScale: 0.18
+    - _Shore: 0
     m_Colors:
     - _Deep: {r: 0.079999976, g: 0.21999997, b: 0.23999995, a: 1}
     - _Flow: {r: 0, g: 0.25, b: 0, a: 0}
     - _HazeColor: {r: 0.7, g: 0.8, b: 0.92, a: 0.6}
+    - _ShallowColor: {r: 0.54999995, g: 0.62, b: 0.41999996, a: 1}
     - _SkyColor: {r: 0.62, g: 0.78, b: 0.95, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
