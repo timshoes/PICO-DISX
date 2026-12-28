@@ -26,6 +26,19 @@ namespace DiscGolf.EditorTools
             var cam = camGo.AddComponent<Camera>();
             cam.nearClipPlane = 0.05f; cam.farClipPlane = 3500f; cam.fieldOfView = 75f;
             cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = Color.black;
+            // As in the game: the old stand-alone obstacle pines give way to the course, the test panel
+            // starts hidden, and hands show only when tracked.
+            foreach (var hf in Object.FindObjectsByType<DiscGolf.Course.HoleFlow>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (hf.Trees != null) foreach (var t in hf.Trees) if (t != null) t.gameObject.SetActive(false);
+            foreach (var d in Object.FindObjectsByType<DiscGolf.Diagnostics.EmulatorDiagnostics>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (d.Panel != null) d.Panel.gameObject.SetActive(false);
+            foreach (var ho in Object.FindObjectsByType<DiscGolf.Core.HandOutline>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    if (r.sharedMaterial != null && (r.sharedMaterial == ho.HandMaterial || r.sharedMaterial == ho.SelectMaterial)) r.enabled = false;
+            foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                foreach (var m in r.sharedMaterials)
+                    if (m == null || m.shader == null || !m.shader.isSupported || m.shader.name.Contains("Error"))
+                        Debug.Log("[DISX] Snapshot: broken material on " + r.name + ": " + (m == null ? "none" : m.name + " / " + (m.shader != null ? m.shader.name : "no shader")));
             var sky = GameObject.Find("Sky Dome");
             var world = Object.FindAnyObjectByType<DiscGolf.World.WorldGenerator>();
             int seed = 1;

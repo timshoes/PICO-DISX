@@ -424,6 +424,10 @@ namespace DiscGolf.EditorTools
             go.name = side + " Hand";
             // We show and hide the mesh ourselves (HandOutline); the sample controller would fight it.
             foreach (var mc in go.GetComponentsInChildren<UnityEngine.XR.Hands.XRHandMeshController>(true)) Object.DestroyImmediate(mc);
+            // The sample material is a built-in pipeline shader (magenta under URP) until HandOutline
+            // swaps it; start on our own hand material so no frame shows it.
+            var rim = AssetDatabase.LoadAssetAtPath<Material>("Assets/_Project/Materials/HandRim.mat");
+            if (rim != null) foreach (var r in go.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = rim;
             return go;
         }
 

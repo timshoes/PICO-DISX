@@ -117,12 +117,20 @@ namespace DiscGolf.World
             return Mathf.Clamp01(lx) * Mathf.Clamp01(lz);
         }
 
-        float Cliff(float d, float n)
+        float Cliff(float d, float n, float x, float z)
         {
             if (d <= 0f) return 0f;
             float H = Recipe.WallHeight;
             float talus = Smooth(0f, 45f, d) * (22f + 18f * n);
+            // Rubble on the talus slope.
+            talus += (Fbm(x * 0.07f + 11f, z * 0.07f, 2) - 0.5f) * 7f * Smooth(5f, 30f, d);
             float wall = Smooth(30f, 75f, d) * H * (0.7f + 0.7f * n);
+            // Buttresses and gullies down the face, and a broken skyline instead of one smooth curve.
+            float rid = 1f - Mathf.Abs(2f * Fbm(x * 0.028f + 7f, z * 0.028f, 2) - 1f);
+            wall *= 0.78f + 0.38f * rid;
+            // Ledges: the face steps back every nine metres or so.
+            float terr = wall / 9f, fl = Mathf.Floor(terr);
+            wall = Mathf.Lerp(wall, (fl + Smooth(0.55f, 1f, terr - fl)) * 9f, 0.55f);
             return talus + wall + Mathf.Max(0f, d - 75f) * 0.6f;
         }
 
@@ -154,8 +162,8 @@ namespace DiscGolf.World
             // Granite on the left in separate domes and walls with gaps between them, lower bluffs on
             // the right, and nothing closing the far end or behind you: the valley opens out to the
             // horizon, so it never feels like a ring of mountains.
-            h += Cliff(-x - WallFootLeft(z), Fbm(x * 0.01f, z * 0.01f + 50f, 2)) * WallMaskLeft(z);
-            h += Cliff(x - WallFootRight(z), Fbm(x * 0.01f + 30f, z * 0.01f, 2)) * 0.4f * WallMaskRight(z);
+            h += Cliff(-x - WallFootLeft(z), Fbm(x * 0.01f, z * 0.01f + 50f, 2), x, z) * WallMaskLeft(z);
+            h += Cliff(x - WallFootRight(z), Fbm(x * 0.01f + 30f, z * 0.01f, 2), x, z) * 0.4f * WallMaskRight(z);
             h += Smooth(-150f, -260f, z) * 8f;
             float m = Mesa(x, z) * (1f - lane);
             h += m * (16f + 10f * Fbm(x * 0.05f, z * 0.05f, 2));

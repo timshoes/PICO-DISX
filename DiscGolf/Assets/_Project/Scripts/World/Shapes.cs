@@ -186,19 +186,93 @@ namespace DiscGolf.World
                     int a = k * (sides + 1) + s, b = a + 1, d = a + sides + 1, e = d + 1;
                     t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e);
                 }
-            // Foliage clumps in the top third, the crown narrowing to a rounded top.
-            int clumps = 9 + rnd.Next(5);
-            for (int i = 0; i < clumps; i++)
+            // The crown, as on a real giant sequoia: a bare trunk to half height, then thick, uneven
+            // limbs that leave the trunk almost level and turn up at the ends, each carrying a few
+            // flat-bottomed pads of foliage. Gaps between the limbs show sky, and the outline is ragged.
+            int limbs = 16 + rnd.Next(8);
+            float spin = R() * 6.3f;
+            Color fLow = new Color(0.08f, 0.20f, 0.08f, 0.4f), fHigh = new Color(0.20f, 0.36f, 0.14f, 1f);
+            Color limbCol = new Color(0.40f, 0.22f, 0.13f, 0.6f);
+            for (int i = 0; i < limbs; i++)
             {
-                float f = Mathf.Lerp(0.55f, 0.98f, i / (float)(clumps - 1));
+                float f = Mathf.Lerp(0.50f, 0.95f, Mathf.Pow(i / (float)(limbs - 1), 0.85f)) + (R() - 0.5f) * 0.04f;
                 float y = height * f;
-                float reach = Mathf.Lerp(7f, 2.5f, f) * (0.8f + 0.4f * R());
-                float a = R() * Mathf.PI * 2f;
-                Vector3 centre = new Vector3(Mathf.Cos(a) * reach * 0.6f, y, Mathf.Sin(a) * reach * 0.6f);
-                Blob(v, c, t, centre, new Vector3(reach, reach * 0.55f, reach), rnd,
-                     new Color(0.10f, 0.24f, 0.10f, 0.45f), new Color(0.22f, 0.40f, 0.16f, 1f));
+                float trunkR = trunkRadius * Mathf.Lerp(1f, 0.32f, Mathf.Clamp01(y / (height * 0.82f)));
+                float reach = Mathf.Lerp(8.5f, 2.5f, (f - 0.5f) / 0.45f) * (0.65f + 0.6f * R());
+                float a = spin + i * 2.39996f + (R() - 0.5f) * 0.6f;   // golden angle: no two limbs line up
+                Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Vector3 p0 = d * trunkR * 0.7f + Vector3.up * y;
+                Vector3 p1 = d * (trunkR + reach * 0.6f) + Vector3.up * (y + reach * 0.15f);
+                Vector3 p2 = d * (trunkR + reach) + Vector3.up * (y + reach * 0.45f);
+                float lr = Mathf.Lerp(0.55f, 0.25f, (f - 0.5f) / 0.45f);
+                Tube(v, c, t, p0, p1, lr, lr * 0.65f, limbCol);
+                Tube(v, c, t, p1, p2, lr * 0.65f, lr * 0.3f, limbCol);
+                int pads = 2 + rnd.Next(2);
+                for (int k = 0; k < pads; k++)
+                {
+                    float u = Mathf.Lerp(0.45f, 1.05f, k / (float)Mathf.Max(1, pads - 1));
+                    Vector3 at = Vector3.Lerp(p0, p2, u) + new Vector3(R() - 0.5f, 0.3f + R() * 0.5f, R() - 0.5f) * 1.2f;
+                    float s = reach * (0.32f + 0.18f * R()) + 1.0f;
+                    Puff(v, c, t, at, new Vector3(s, s * (0.42f + 0.15f * R()), s * (0.8f + 0.4f * R())), a, rnd, fLow, fHigh);
+                }
             }
+            // A few dead stubs below the crown and a narrow rounded leader on top.
+            for (int i = 0; i < 4; i++)
+            {
+                float y = height * (0.32f + R() * 0.16f);
+                float trunkR = trunkRadius * Mathf.Lerp(1f, 0.32f, Mathf.Clamp01(y / (height * 0.82f)));
+                float a = R() * 6.3f; Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Tube(v, c, t, d * trunkR * 0.7f + Vector3.up * y, d * (trunkR + 1.2f + R()) + Vector3.up * (y - 0.3f), 0.22f, 0.08f, limbCol);
+            }
+            Puff(v, c, t, new Vector3(0f, height * 0.97f, 0f), new Vector3(2.6f, 3.2f, 2.6f), 0f, rnd, fLow, fHigh);
             return Tag(Finish("Sequoia " + seed, v, c, t, 0.4f), true, FoliageOrBark);
+        }
+
+        /// <summary>A tapered six-sided tube from a to b (limbs and branches).</summary>
+        static void Tube(List<Vector3> v, List<Color> c, List<int> t, Vector3 a, Vector3 b, float ra, float rb, Color col)
+        {
+            Vector3 axis = (b - a).normalized;
+            Vector3 x = Vector3.Cross(axis, Mathf.Abs(axis.y) < 0.9f ? Vector3.up : Vector3.right).normalized, z = Vector3.Cross(x, axis);
+            int b0 = v.Count; const int n = 6;
+            for (int end = 0; end < 2; end++)
+                for (int s = 0; s <= n; s++)
+                {
+                    float ang = s / (float)n * Mathf.PI * 2f;
+                    v.Add((end == 0 ? a : b) + (x * Mathf.Cos(ang) + z * Mathf.Sin(ang)) * (end == 0 ? ra : rb));
+                    c.Add(col);
+                }
+            for (int s = 0; s < n; s++) { int p = b0 + s, q = p + n + 1; t.Add(p); t.Add(q); t.Add(p + 1); t.Add(p + 1); t.Add(q); t.Add(q + 1); }
+        }
+
+        /// <summary>
+        /// A pad of foliage: a low-poly lumpy dome, flatter underneath, with deep noise so it reads as
+        /// tufts rather than a ball. Cheaper than the built-in sphere (54 vertices).
+        /// </summary>
+        static void Puff(List<Vector3> v, List<Color> c, List<int> t, Vector3 centre, Vector3 radii, float yaw, System.Random rnd, Color low, Color high)
+        {
+            const int seg = 8, rings = 5;
+            float ox = (float)rnd.NextDouble() * 40f;
+            var rot = Quaternion.Euler(0f, -yaw * Mathf.Rad2Deg, 0f);
+            int b = v.Count;
+            for (int r = 0; r <= rings; r++)
+            {
+                float phi = r / (float)rings * Mathf.PI;          // 0 top, pi bottom
+                for (int s = 0; s <= seg; s++)
+                {
+                    float th = s / (float)seg * Mathf.PI * 2f;
+                    Vector3 d = new Vector3(Mathf.Sin(phi) * Mathf.Cos(th), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(th));
+                    float n = 0.62f + Mathf.PerlinNoise(d.x * 2.6f + ox, d.z * 2.6f + d.y * 1.9f) * 0.75f;
+                    if (d.y < 0f) d.y *= 0.45f;                  // flat-bottomed
+                    v.Add(centre + rot * Vector3.Scale(d, radii) * n);
+                    c.Add(Color.Lerp(low, high, Mathf.Clamp01(d.y * 0.7f + 0.45f) * (0.75f + 0.25f * n)));
+                }
+            }
+            for (int r = 0; r < rings; r++)
+                for (int s = 0; s < seg; s++)
+                {
+                    int p = b + r * (seg + 1) + s, q = p + seg + 1;
+                    t.Add(p); t.Add(p + 1); t.Add(q); t.Add(p + 1); t.Add(q + 1); t.Add(q);
+                }
         }
 
         /// <summary>A saguaro cactus: a ribbed green column with two or three upturned arms.</summary>
@@ -233,11 +307,16 @@ namespace DiscGolf.World
             float R() => (float)rnd.NextDouble();
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             float height = 7f + R() * 12f, r = 1.3f + R() * 1.5f;
-            const int sides = 20, rings = 46;
+            const int sides = 30, rings = 46;
             float ox = R() * 30f, oz = R() * 30f, ph1 = R() * 6.3f, ph2 = R() * 6.3f;
             float lobe2 = 0.10f + R() * 0.14f, lobe3 = 0.05f + R() * 0.10f;
             float capFrom = 0.91f + R() * 0.04f, capWide = 0.72f + R() * 0.3f;
             Color cap = Color.Lerp(sandstone, new Color(0.78f, 0.70f, 0.58f), 0.55f);
+            // Vertical joints: two to four cracks cut into the column, deep in places and gone in others,
+            // so the outline is broken rather than turned.
+            int cracks = 2 + rnd.Next(3);
+            var crackAt = new float[cracks]; var crackDeep = new float[cracks]; var crackSeed = new float[cracks];
+            for (int i = 0; i < cracks; i++) { crackAt[i] = R() * 6.283f; crackDeep[i] = 0.12f + R() * 0.16f; crackSeed[i] = R() * 50f; }
             for (int k = 0; k <= rings; k++)
             {
                 float f = k / (float)rings, y = f * height;
@@ -256,6 +335,14 @@ namespace DiscGolf.World
                     float a = s / (float)sides * Mathf.PI * 2f;
                     float plan = 1f + lobe2 * Mathf.Sin(2f * a + ph1) + lobe3 * Mathf.Sin(3f * a + ph2)
                                + (Mathf.PerlinNoise(Mathf.Cos(a) * 1.3f + ox + y * 0.15f, Mathf.Sin(a) * 1.3f + y * 0.4f) - 0.5f) * 0.32f;
+                    for (int ci = 0; ci < cracks; ci++)
+                    {
+                        float da = Mathf.DeltaAngle(a * Mathf.Rad2Deg, crackAt[ci] * Mathf.Rad2Deg) / 11f;
+                        float along = Mathf.Clamp01((Mathf.PerlinNoise(y * 0.25f + crackSeed[ci], 0.5f) - 0.3f) * 2.5f);
+                        plan -= crackDeep[ci] * along * Mathf.Exp(-da * da);
+                    }
+                    // Broken edges: the hard layers chip unevenly.
+                    plan += (Mathf.PerlinNoise(a * 2.2f + ox, y * 1.7f) - 0.5f) * 0.14f * step;
                     if (isCap) plan = 1f + (plan - 1f) * 0.5f;
                     v.Add(axis + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * rr * plan);
                     // Hard bands paler and pinker, soft ones a deeper orange; the foot in shade.
