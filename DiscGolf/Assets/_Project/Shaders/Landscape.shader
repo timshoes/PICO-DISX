@@ -126,12 +126,31 @@ Shader "DiscGolf/Landscape"
                 half side = max(an.x, an.z);
                 half wSide = side * side; wSide *= wSide;
                 half sum = wTop + wSide; wTop /= sum; wSide /= sum;
+                // A weak second projection is not worth drawing: on gently rolling ground the side
+                // view is stretched along the contours and showed as faint lines. Give its share to
+                // the other, so the grain never dims where one is skipped.
+                if (wSide < 0.12) { wTop = 1.0; wSide = 0.0; }
+                else if (wTop < 0.12) { wTop = 0.0; wSide = 1.0; }
+                else { half s2 = saturate((wSide - 0.12) / 0.76); wSide = s2; wTop = 1.0 - s2; }
                 bool xSide = an.x > an.z;
                 half3 g = 0;
                 if (wTop > 0.02)
                 {
                     float2 uv = p.xz * s;
-                    g += SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv, layer).rgb * wTop;
+                    // A second look at the same scan, turned and shifted, blended in in patches tens of
+                    // metres across: the repeat stops reading as rows across a meadow.
+                    float2 uv2 = float2(uv.x * 0.80 - uv.y * 0.60, uv.x * 0.60 + uv.y * 0.80) * 0.77 + 0.37;
+                    half mixW = saturate((SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 0.045).r - 0.5) * 4.0 + 0.5);
+                    half3 gA = SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv, layer).rgb;
+                    half3 gB = SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv2, layer).rgb;
+                    // Take out each scan's own blotches (anything larger than about a fifth of a repeat):
+                    // repeated every few metres they lined up into rows across the meadows. The big
+                    // light and dark patches come from the course-wide noise instead.
+                    gA += 0.4 - SAMPLE_TEXTURE2D_ARRAY_LOD(_Grain, sampler_Grain, uv, layer, 6.0).rgb;
+                    gB += 0.4 - SAMPLE_TEXTURE2D_ARRAY_LOD(_Grain, sampler_Grain, uv2, layer, 6.0).rgb;
+                    // Keep the grain's contrast where the two are mixed half and half.
+                    half k = rsqrt(mixW * mixW + (1.0 - mixW) * (1.0 - mixW));
+                    g += (0.4 + (lerp(gA, gB, mixW) - 0.4) * k) * wTop;
                     if (bump > 0.01)
                     {
                         half2 b = SAMPLE_TEXTURE2D_ARRAY(_Bumps, sampler_Grain, uv, layer).rg * 2.0 - 1.0;
@@ -197,13 +216,14 @@ Shader "DiscGolf/Landscape"
                 half varnish = saturate((Patch(float2((p.x + p.z) * 0.08, p.y * 0.012)) - 0.45) * 3.0) * steep;
                 banded *= 1.0 - varnish * 0.32;
                 albedo = lerp(albedo, banded, sand);
+                if (_DisxDebug > 3.5 && _DisxDebug < 4.5) return half4(sqrt(albedo), 1);
 
             #if defined(_SURFACES)
                 // Scanned surfaces. Objects say what they are (uv.y); the ground is read from its
                 // colour and slope: green is meadow, red is desert dirt or sandstone, grey or steep is
                 // rock, the rest forest floor.
                 float id = floor(i.flags.y + 0.5);
-                albedo *= 1.0 + detail * _DetailStrength * (id > 9.5 ? 0.9 : 0.35);   // concrete (plain) shows more grain
+                albedo *= 1.0 + detail * _DetailStrength * (id > 9.5 ? 0.45 : 0.35);   // plain grey pads: a light grain only (Tim)
                 if (id < 9.5)
                 {
                     float3 nC = normalize(mul((float3x3)_DisxCourseFromWorld, n));
@@ -222,10 +242,14 @@ Shader "DiscGolf/Landscape"
                         half dryTan = (base.r > base.g * 1.06 && mx > 0.42) ? 1.0 : 0.0;   // pale warm ground is desert, not forest litter
                         layerA = (red > 0.45 + jitter || dryTan > 0.5) ? 2.0 : (green > 0.3 + jitter ? 0.0 : 3.0);
                         layerB = red > 0.45 ? 5.0 : (green > 0.25 ? 6.0 : 4.0);
-                        t = saturate(max(steep * 1.6 - 0.2, grey * (1.0 - green) * 0.9) + jitter * 0.4);
+                        half tBase = max(steep * 1.6 - 0.2, grey * (1.0 - green) * 0.9);
+                        // The jitter only moves an edge that is there: on open meadow it used to blend in
+                        // a tenth of the ledged rock scan, whose ledges showed as lines across the grass.
+                        t = saturate(tBase + jitter * 0.4 * saturate(tBase * 5.0));
                     }
                     float3 pert = 0;
                     half3 g = 1;
+                    if (_DisxDebug > 5.5) return half4(layerA / 8.0, t, far, 1);
                     if (t < 0.98) g = Surface(p, nC, layerA, bump, far, pert);
                     if (t > 0.02)
                     {
@@ -234,6 +258,7 @@ Shader "DiscGolf/Landscape"
                         g = t < 0.98 ? lerp(g, gB, t) : gB;
                         pert = lerp(pert, pertB, t);
                     }
+                    if (_DisxDebug > 4.5) return half4(sqrt(g * 0.4), 1);
                     albedo *= g;
                     nC = normalize(nC + (pert - nC * dot(pert, nC)) * bump);
                     n = normalize(mul(transpose((float3x3)_DisxCourseFromWorld), nC));
@@ -242,12 +267,47 @@ Shader "DiscGolf/Landscape"
                 albedo *= 1.0 + detail * _DetailStrength * lerp(1.0, 1.35, sand);
             #endif
 
+                // Weather on the rock and ground (all recipe settings; 0 when the game has not set them).
+                half4 land = LandAt(p);
+                {
+                    half bmx = max(base.r, max(base.g, base.b)), bmn = min(base.r, min(base.g, base.b));
+                    half greyRock = saturate((0.28 - (bmx - bmn) / max(bmx, 1e-3)) * 5.0) * (1.0 - foliage);
+                    half rock = max(greyRock, sand);
+                    half upFace = saturate((n.y - 0.5) * 4.0);
+                    half wall = saturate((0.8 - n.y) * 2.5);
+                    // Water stains: long dark streaks down the walls, where rain runs off the rim.
+                    half sN = Patch(float2((p.x + p.z) * 0.11, p.y * 0.0035 + (p.x - p.z) * 0.0011));
+                    half streak = saturate((sN - 0.5) * 4.5) * wall * rock * _DisxSurface.x;
+                    albedo *= 1.0 - streak * lerp(0.5, 0.35, sand);
+                    // Paler flakes where granite sheets have peeled away.
+                    half flake = saturate((Patch(p.xz * 0.021 + p.y * 0.017) - 0.62) * 5.0) * greyRock * wall;
+                    albedo *= 1.0 + flake * 0.2;
+                    // Moss on the tops of rocks and ledges, more in shade and near water.
+                    half damp = saturate((1.0 - land.r) * 0.6 + land.b * 0.8 + (1.0 - land.g) * 0.4);
+                    half mN = Patch(p.xz * 0.19 + p.y * 0.07);
+                    half moss = saturate((mN + damp * 0.45 - 0.62) * 5.0) * upFace * rock * _DisxSurface.y;
+                    albedo = lerp(albedo, half3(0.075, 0.115, 0.035) * (0.8 + detail * 0.4), moss * 0.85);
+                    // Damp ground beside streams and pools: darker and a little richer.
+                    half wet = smoothstep(0.55, 0.95, land.b) * (1.0 - wall) * (1.0 - foliage * 0.6) * _DisxSurface.z;
+                    half wl = dot(albedo, half3(0.3, 0.55, 0.15));
+                    albedo = lerp(wl.xxx, albedo, 1.0 + wet * 0.3) * (1.0 - wet * 0.38);
+                    // Patches a few metres to tens of metres across on open ground (the scans no longer
+                    // carry their own blotches): thicker and thinner grass, drier and damper soil.
+                    half midN = Patch(p.xz * 0.031 + 0.3) * 0.6 + Patch(p.xz * 0.083 + 0.7) * 0.4;
+                    albedo *= 1.0 + (midN - 0.5) * 0.45 * (1.0 - wall);
+                    // Pebbles and litter on bare ground, only near the eye (no far-off sparkle).
+                    float distE = length(GetCameraPositionWS() - i.positionWS);
+                    half bare = (1.0 - foliage) * (1.0 - wall) * (1.0 - greyRock) * saturate(1.0 - distE / 30.0) * _DisxSurface.w;
+                    half pb = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 1.9).r;
+                    half pc = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 0.83 + 0.5).r;
+                    albedo *= 1.0 + bare * (saturate((pb - 0.7) * 7.0) * 0.45 - saturate((pc - 0.74) * 7.0) * 0.4);
+                }
+
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light sun = GetMainLight(shadowCoord);
                 half ndlRaw = dot(n, sun.direction);
                 // Foliage wraps the light (leaves scatter it), rock and ground take it straight.
                 half ndl = lerp(saturate(ndlRaw), saturate(ndlRaw * 0.6 + 0.4), foliage * 0.8);
-                half4 land = LandAt(p);
                 half shadow = SunReach(sun.shadowAttenuation, land);
                 half3 direct = sun.color * ndl * shadow;
                 // Sunlight through leaves when looking toward the sun.
@@ -261,6 +321,7 @@ Shader "DiscGolf/Landscape"
                 half3 sky = SampleSH(n) * ao * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5)) * SkyOpen(land);
                 half3 bounce = half3(0.30, 0.24, 0.17) * saturate(-n.y * 0.7 + 0.3) * 0.35 * ao;
                 half3 c = albedo * (direct + sky + bounce);
+                if (_DisxDebug > 0.5) return half4(_DisxDebug < 1.5 ? sqrt(albedo) : (_DisxDebug < 2.5 ? sqrt(direct * 0.4) : sqrt(sky)), 1);
 
                 // A little grade: richer colour, gentle shoulder on the highlights.
                 half luma = dot(c, half3(0.299, 0.587, 0.114));

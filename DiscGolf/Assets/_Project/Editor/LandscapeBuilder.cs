@@ -119,32 +119,50 @@ namespace DiscGolf.EditorTools
 
         // ------------------------------------------------------------------ assets
 
+        static float Lattice(int x, int y, int p, int o)
+        {
+            x = ((x % p) + p) % p; y = ((y % p) + p) % p;
+            uint h = (uint)(x * 374761393 + y * 668265263 + o * 2147483647 + 1013904223);
+            h = (h ^ (h >> 13)) * 1274126177u; h ^= h >> 16;
+            return (h & 0xFFFFFF) / (float)0xFFFFFF;
+        }
+
+        static float PeriodicNoise(float x, float y, int p, int o)
+        {
+            int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * fx * (fx * (fx * 6f - 15f) + 10f); fy = fy * fy * fy * (fy * (fy * 6f - 15f) + 10f);
+            float a = Lattice(x0, y0, p, o), b = Lattice(x0 + 1, y0, p, o), c = Lattice(x0, y0 + 1, p, o), d = Lattice(x0 + 1, y0 + 1, p, o);
+            return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
+        }
+
         public static void EnsureAssets()
         {
             Directory.CreateDirectory(Dir);
             string noisePath = Dir + "/Noise.png";
-            if (!File.Exists(noisePath))
+            // Version 2 of the noise (see PeriodicNoise); the marker file makes old copies regenerate.
+            string noiseMark = Dir + "/Noise.v2";
+            if (!File.Exists(noisePath) || !File.Exists(noiseMark))
             {
                 const int N = 256;
                 var tex = new Texture2D(N, N, TextureFormat.RGB24, false);
                 for (int y = 0; y < N; y++)
                     for (int x = 0; x < N; x++)
                     {
-                        // Tileable: blend four offset samples.
-                        float u = x / (float)N, w = y / (float)N;
+                        // Tileable gradient-free value noise on a wrapped lattice: no mirror
+                        // symmetry, no rows (the old four-corner blend made a kaleidoscope whose
+                        // repeat showed as stripes across the meadows).
                         float s = 0f, amp = 0.5f, norm = 0f;
-                        for (int o = 0; o < 5; o++)
+                        for (int o = 0; o < 6; o++)
                         {
-                            float f = 4f * (1 << o);
-                            float a = Mathf.PerlinNoise(u * f, w * f), b = Mathf.PerlinNoise((u - 1f) * f, w * f);
-                            float c2 = Mathf.PerlinNoise(u * f, (w - 1f) * f), d = Mathf.PerlinNoise((u - 1f) * f, (w - 1f) * f);
-                            float v = Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c2, d, u), w);
-                            s += v * amp; norm += amp; amp *= 0.5f;
+                            int f = 4 << o;
+                            s += PeriodicNoise(x * f / (float)N, y * f / (float)N, f, o) * amp; norm += amp; amp *= 0.55f;
                         }
                         float g = s / norm;
                         tex.SetPixel(x, y, new Color(g, g, g));
                     }
                 File.WriteAllBytes(noisePath, tex.EncodeToPNG());
+                File.WriteAllText(noiseMark, "periodic value noise\n");
                 AssetDatabase.ImportAsset(noisePath);
                 var imp = (TextureImporter)AssetImporter.GetAtPath(noisePath);
                 imp.wrapMode = TextureWrapMode.Repeat;

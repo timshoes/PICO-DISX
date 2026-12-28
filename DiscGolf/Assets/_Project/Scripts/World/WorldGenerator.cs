@@ -232,8 +232,10 @@ namespace DiscGolf.World
         {
             var r = Recipe;
             float slope = 1f - n.y;
-            float v = Fbm(x * 0.03f + 7f, z * 0.03f, 3);
-            float v2 = Fbm(x * 0.12f, z * 0.12f + 3f, 2);
+            float v = Fbm(x * 0.03f + 7f, z * 0.03f, 2);
+            // No finer than about three ground cells: finer noise sampled once per vertex aliases into
+            // long stripes across the meadows. The shader adds the fine variation.
+            float v2 = Fbm(x * 0.045f, z * 0.045f + 3f, 2);
             Color c = Color.Lerp(r.GrassA, r.GrassB, v);
             c = Color.Lerp(c, new Color(0.60f, 0.62f, 0.26f), Smooth(0.62f, 0.78f, v2) * 0.6f);
             if (HasRiver)

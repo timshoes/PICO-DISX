@@ -20,6 +20,8 @@ TEXTURE2D(_DisxLandMap); SAMPLER(sampler_DisxLandMap);
 float4 _DisxLandRect;
 float _DisxLandOn;
 float _DisxCloud;       // cloud cover 0..1 (0: not set, use the material)
+float4 _DisxSurface;    // x: rock streaks, y: moss, z: wet ground, w: litter (0 when not set)
+float _DisxDebug;       // snapshots only: 1 albedo, 2 direct light, 3 sky light
 
 half4 LandAt(float3 positionCourse)
 {

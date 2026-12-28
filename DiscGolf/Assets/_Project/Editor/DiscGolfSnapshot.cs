@@ -78,6 +78,8 @@ namespace DiscGolf.EditorTools
 
         static void ShotsFor(WorldGenerator world, GameObject sky, Camera cam, int seed, DeviceQuality.Tier tier, string dir, bool withRoom)
         {
+            float.TryParse(System.Environment.GetEnvironmentVariable("DISX_DEBUG") ?? "0", out float dbg);
+            Shader.SetGlobalFloat("_DisxDebug", dbg);
             if (world != null)
             {
                 world.Recipe = seed == 1 ? WorldRecipe.Valley(1) : WorldRecipe.Varied(seed);

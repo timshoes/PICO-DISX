@@ -185,7 +185,7 @@ namespace DiscGolf.World
             if (!HasCourse) return c;
             var hole = AreaAt(x, z, out float w, out float dist);
             if (hole == null || w <= 0.001f) return c;
-            float v = Fbm(x * 0.05f + 3f, z * 0.05f, 3);
+            float v = Fbm(x * 0.05f + 3f, z * 0.05f, 2);
             Color tint = c;
             switch (hole.Area)
             {
@@ -194,7 +194,7 @@ namespace DiscGolf.World
                     tint = Color.Lerp(new Color(0.66f, 0.34f, 0.19f), new Color(0.78f, 0.48f, 0.28f), v); break;
                 case Area.DesertRiver:
                     tint = Color.Lerp(new Color(0.74f, 0.62f, 0.42f), new Color(0.62f, 0.55f, 0.36f), v);
-                    tint = Color.Lerp(tint, new Color(0.45f, 0.50f, 0.28f), Smooth(0.6f, 0.75f, Fbm(x * 0.2f, z * 0.2f, 2)) * 0.6f); break;
+                    tint = Color.Lerp(tint, new Color(0.45f, 0.50f, 0.28f), Smooth(0.6f, 0.75f, Fbm(x * 0.06f, z * 0.06f, 2)) * 0.6f); break;
                 case Area.Sequoia:
                     tint = Color.Lerp(new Color(0.30f, 0.27f, 0.15f), new Color(0.24f, 0.36f, 0.14f), v); break;
                 case Area.Stream:
@@ -207,7 +207,7 @@ namespace DiscGolf.World
                 case Area.Meadow:
                 {
                     // Wildflowers: drifts of gold and violet in the meadow grass, off the fairway.
-                    float f = Smooth(0.62f, 0.72f, Fbm(x * 0.09f + 11f, z * 0.09f, 3)) * Smooth(10f, 22f, dist);
+                    float f = Smooth(0.62f, 0.72f, Fbm(x * 0.05f + 11f, z * 0.05f, 2)) * Smooth(10f, 22f, dist);
                     Color flower = Fbm(x * 0.03f, z * 0.03f + 40f, 2) > 0.5f ? new Color(0.86f, 0.74f, 0.22f) : new Color(0.56f, 0.42f, 0.70f);
                     tint = Color.Lerp(c, flower, f * 0.55f); break;
                 }
@@ -224,7 +224,7 @@ namespace DiscGolf.World
                     rockW = 1f - Smooth(12f, 17f, Vector2.Distance(p2, FallsKnoll(hole)));
                 if (rockW > 0f)
                 {
-                    float mv = Fbm(x * 0.3f, z * 0.3f + 9f, 2);
+                    float mv = Fbm(x * 0.07f, z * 0.07f + 9f, 2);
                     Color stone = Color.Lerp(Recipe.Granite * 0.78f, Recipe.Granite * 1.02f, mv);
                     Color moss = Color.Lerp(new Color(0.20f, 0.34f, 0.12f), new Color(0.32f, 0.44f, 0.16f), mv);
                     Color rock = Color.Lerp(stone, moss, Smooth(0.25f, 0.1f, slope) * 0.75f * Smooth(0.45f, 0.6f, mv));
@@ -815,7 +815,7 @@ namespace DiscGolf.World
             go.transform.localScale = new Vector3(1.8f, 0.2f, 3.6f);
             var mesh = Own(Object.Instantiate(go.GetComponent<MeshFilter>().sharedMesh));
             var cols = new Color[mesh.vertexCount];
-            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.50f, 0.52f, 0.55f, 0.9f);   // cool grey: the warm sun brings it back to neutral
+            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.51f, 0.52f, 0.53f, 0.9f);   // Tim: a simple grey with a bit of grain
             mesh.colors = cols;
             Shapes.Tag(mesh, true, _ => Shapes.Plain);   // plain grey concrete; the fine detail noise gives it grain
             go.GetComponent<MeshFilter>().sharedMesh = mesh;

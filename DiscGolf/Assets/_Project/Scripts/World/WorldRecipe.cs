@@ -78,6 +78,25 @@ namespace DiscGolf.World
             SunRays = Mathf.Clamp01(SunRays);
         }
 
+        [Header("Ground and rock")]
+        [Tooltip("Dark water stains running down granite and sandstone walls, 0 to 1.")]
+        public float RockStreaks = 0.6f;
+        [Tooltip("Moss and lichen on the tops of rocks and ledges in shade and near water, 0 to 1.")]
+        public float RockMoss = 0.45f;
+        [Tooltip("Darker, damper ground along streams and pools, 0 to 1.")]
+        public float GroundWetness = 0.6f;
+        [Tooltip("Forest floor litter (needles, cones, twigs) and pebbles on paths and desert, 0 to 1.")]
+        public float GroundLitter = 0.6f;
+
+        /// <summary>The ground and rock settings held to their safe ranges.</summary>
+        public void ClampGround()
+        {
+            RockStreaks = Mathf.Clamp01(RockStreaks);
+            RockMoss = Mathf.Clamp01(RockMoss);
+            GroundWetness = Mathf.Clamp01(GroundWetness);
+            GroundLitter = Mathf.Clamp01(GroundLitter);
+        }
+
         [Header("Play area")]
         [Tooltip("Half-width of the flat lane kept clear for the holes, m.")]
         public float LaneHalfWidth = 30f;
@@ -115,6 +134,8 @@ namespace DiscGolf.World
             w.SunWarmth = F(0.12f, 0.3f);
             w.CloudCover = F(0.38f, 0.6f);
             w.SkyDepth = F(0.5f, 0.75f);
+            w.RockStreaks = F(0.45f, 0.8f);
+            w.RockMoss = F(0.3f, 0.6f);
             return w;
         }
     }
