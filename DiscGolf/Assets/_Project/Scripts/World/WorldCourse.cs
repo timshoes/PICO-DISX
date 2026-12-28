@@ -201,6 +201,88 @@ namespace DiscGolf.World
             return false;
         }
 
+        public enum LieRule { Fine, Water, Unplayable }
+
+        /// <summary>
+        /// Where the next throw is played from, given where the disc came to rest and where the last
+        /// throw was made (both course space). In water: one penalty stroke, from the last dry point
+        /// on the way in (as in real disc golf). Up on a rock, a wall or in a tree, or wedged in the
+        /// rock: free relief, back toward the fairway until there is room to throw. Otherwise the
+        /// ground under the disc.
+        /// </summary>
+        public Vector3 PlayableLie(Vector3 rest, Vector3 from, int holeNumber, out LieRule rule)
+        {
+            rule = LieRule.Fine;
+            Vector3 OnGround(Vector3 p) => new Vector3(p.x, HeightAt(p.x, p.z), p.z);
+            // Resting on something you can stand on (the footbridge, a tee pad): play from there.
+            if (Root != null && Physics.Raycast(Root.TransformPoint(rest + Vector3.up * 0.5f), Vector3.down, out var hit, 1.2f, ~0, QueryTriggerInteraction.Ignore)
+                && (hit.collider.name == "Footbridge" || hit.collider.name.StartsWith("Tee Pad")))
+                return Root.InverseTransformPoint(hit.point);
+            float ground = HeightAt(rest.x, rest.z);
+            if (InWater(rest.x, rest.z) && rest.y < ground + 1.2f)
+            {
+                rule = LieRule.Water;
+                Vector3 d = rest - from; d.y = 0f;
+                float len = d.magnitude;
+                Vector3 p = rest;
+                for (float s = 0f; s <= len; s += 0.5f)
+                {
+                    p = rest - d / Mathf.Max(len, 1e-3f) * s;
+                    if (!InWater(p.x, p.z)) break;
+                }
+                p -= d / Mathf.Max(len, 1e-3f) * 1.5f;  // a step back onto the bank
+                return Clear(OnGround(p), holeNumber);
+            }
+            Vector3 g = OnGround(rest);
+            if (rest.y > g.y + 1.5f || Blocked(g))
+            {
+                rule = LieRule.Unplayable;
+                return Clear(g, holeNumber);
+            }
+            return g;
+        }
+
+        /// <summary>Is there rock or a tree where a player would stand and throw at <paramref name="ground"/>?</summary>
+        bool Blocked(Vector3 ground)
+        {
+            if (Root == null) return false;
+            Vector3 w = Root.TransformPoint(ground + Vector3.up * 1.1f);
+            foreach (var c in Physics.OverlapCapsule(w - Vector3.up * 0.6f, w + Vector3.up * 0.5f, 0.35f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (c.attachedRigidbody != null) continue;            // discs
+                if (!c.transform.IsChildOf(Root)) continue;           // the basket, the room, the player
+                if (c.transform.parent != null && c.transform.parent.name == "Ground") continue;
+                if (c.name == "Footbridge" || c.name.StartsWith("Tee Pad")) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Move a lie toward the hole's fairway line until there is room to throw.</summary>
+        Vector3 Clear(Vector3 lie, int holeNumber)
+        {
+            var h = Course != null ? Course.Hole(holeNumber) : null;
+            if (h == null || !Blocked(lie)) return lie;
+            CourseRecipe.DistanceToFairway(h, lie.x, lie.z, out float along);
+            Vector2 target = Vector2.Lerp(h.Tee, h.Basket, along);
+            Vector2 p = new Vector2(lie.x, lie.z);
+            float dist = Vector2.Distance(p, target);
+            for (float s = 1f; s <= dist + 0.01f; s += 1f)
+            {
+                Vector2 q = Vector2.MoveTowards(p, target, s);
+                var g = new Vector3(q.x, HeightAt(q.x, q.y), q.y);
+                if (!Blocked(g) && !InWater(q.x, q.y)) return g;
+            }
+            // Still blocked on the line itself: step back toward the tee.
+            for (float t = along; t >= 0f; t -= 0.02f)
+            {
+                Vector2 q = Vector2.Lerp(h.Tee, h.Basket, t);
+                var g = new Vector3(q.x, HeightAt(q.x, q.y), q.y);
+                if (!Blocked(g) && !InWater(q.x, q.y)) return g;
+            }
+            return new Vector3(h.Tee.x, HeightAt(h.Tee.x, h.Tee.y), h.Tee.y);
+        }
+
         /// <summary>Pines grow here: off fairways and paths, and not in the desert, the red rock or the canyon.</summary>
         bool PinesAllowed(float x, float z)
         {

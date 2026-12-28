@@ -312,28 +312,31 @@ namespace DiscGolf.Course
                 return;
             }
 
-            // In the water (a pool, the creek, the river): one penalty stroke, and play again from
-            // where the last throw was made.
-            if (World != null && World.IsReady && CourseRoot != null)
+            Vector3 lie = ClampToIsland(disc.transform.position);
+            // The rules of the course: water costs a stroke and plays from where the disc went in; a
+            // disc up on a rock or wedged in one gets free relief toward the fairway.
+            if (World != null && World.IsReady && World.Root != null)
             {
-                Vector3 dl = CourseRoot.InverseTransformPoint(disc.transform.position);
-                if (World.InWater(dl.x, dl.z))
+                var space = World.Root;
+                Vector3 from = _hasLastLie && CourseRoot != null ? CourseRoot.TransformPoint(_lastLieCourse) : (Tee != null ? Tee.position : lie);
+                Vector3 local = World.PlayableLie(space.InverseTransformPoint(disc.transform.position), space.InverseTransformPoint(from), HoleNumber, out var rule);
+                lie = space.TransformPoint(local);
+                if (rule != DiscGolf.World.WorldGenerator.LieRule.Fine)
+                {
+                    var rb = disc.GetComponent<Rigidbody>();
+                    if (rb != null && !rb.isKinematic) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+                    disc.transform.SetPositionAndRotation(lie + Vector3.up * 0.03f, Quaternion.identity);
+                    if (ShotLies.Count > 0) ShotLies[ShotLies.Count - 1] = CourseRoot != null ? CourseRoot.InverseTransformPoint(lie) : lie;
+                }
+                if (rule == DiscGolf.World.WorldGenerator.LieRule.Water)
                 {
                     Strokes++;
-                    Vector3 back = _hasLastLie ? CourseRoot.TransformPoint(_lastLieCourse) : (Tee != null ? Tee.position : disc.transform.position);
-                    var rb = disc.GetComponent<Rigidbody>();
-                    if (rb != null) { rb.linearVelocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
-                    disc.transform.position = back + Vector3.up * 0.05f;
-                    Status = $"In the water: one penalty stroke";
-                    Debug.Log($"[DISX] {HoleName}: in the water, penalty stroke (now {Strokes}), back to the last lie");
-                    if (ShotDistances.Count > 0) ShotLies[ShotLies.Count - 1] = CourseRoot.InverseTransformPoint(back);
-                    if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
-                    if (Terrain != null) Terrain.SetLie(back);
-                    MoveToLie(back);
-                    return;
+                    Status = "In the water: one penalty stroke";
+                    Debug.Log($"[DISX] {HoleName}: in the water, penalty stroke (now {Strokes}), playing from where it went in");
                 }
+                else if (rule == DiscGolf.World.WorldGenerator.LieRule.Unplayable)
+                    Debug.Log($"[DISX] {HoleName}: unplayable lie, free relief toward the fairway");
             }
-            Vector3 lie = ClampToIsland(disc.transform.position);
             if (CourseRoot != null) { _lastLieCourse = CourseRoot.InverseTransformPoint(lie); _hasLastLie = true; }
             // Keep the landed disc with the course so it slides along and marks the lie.
             if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
@@ -367,8 +370,7 @@ namespace DiscGolf.Course
             rot = turn * CourseRoot.rotation;
             // Stand on the ground there: the course drops (or rises) by the height of the spot.
             Vector3 local = CourseRoot.InverseTransformPoint(spot);
-            float groundY = World != null && World.IsReady ? World.HeightAt(local.x, local.z) : local.y;
-            pos.y = _startPos.y - groundY;
+            pos.y = _startPos.y - local.y;  // the spot is on the ground (or the bridge) where you stand
         }
 
         /// <summary>
