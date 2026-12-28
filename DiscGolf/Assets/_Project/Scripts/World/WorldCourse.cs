@@ -354,6 +354,7 @@ namespace DiscGolf.World
                 yield return null;
             }
             BuildPaths(parent);
+            yield return BuildDensity(parent);
             yield return BuildGrass(parent);
         }
 
@@ -700,42 +701,12 @@ namespace DiscGolf.World
             go.transform.localScale = new Vector3(1.8f, 0.2f, 3.6f);
             var mesh = Own(Object.Instantiate(go.GetComponent<MeshFilter>().sharedMesh));
             var cols = new Color[mesh.vertexCount];
-            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.47f, 0.45f, 0.41f, 0.9f);
+            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.60f, 0.60f, 0.58f, 0.9f);
             mesh.colors = cols;
-            Shapes.Tag(mesh, true, _ => Shapes.Granite);
+            Shapes.Tag(mesh, true, _ => Shapes.Plain);   // plain grey concrete; the fine detail noise gives it grain
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             go.GetComponent<MeshRenderer>().sharedMaterial = LandscapeMaterial;
         }
 
-        /// <summary>Worn dirt paths from each basket to the next tee, lying on the ground.</summary>
-        void BuildPaths(Transform parent)
-        {
-            for (int i = 0; i + 1 < Course.Holes.Count; i++)
-            {
-                Vector2 a = Course.Holes[i].Basket, b = Course.Holes[i + 1].Tee;
-                float len = Vector2.Distance(a, b);
-                if (len < 2f) continue;
-                Vector2 d = (b - a) / len, side = new Vector2(d.y, -d.x);
-                var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
-                int n = Mathf.Max(2, Mathf.CeilToInt(len / 1.5f));
-                for (int s = 0; s <= n; s++)
-                {
-                    float f = s / (float)n;
-                    Vector2 p = Vector2.Lerp(a, b, f) + side * Mathf.Sin(f * Mathf.PI * 2f) * 0.6f;
-                    float w = 0.7f + 0.15f * Mathf.Sin(f * 17f);
-                    foreach (float sg in new[] { -1f, 1f })
-                    {
-                        Vector2 q = p + side * w * sg;
-                        v.Add(new Vector3(q.x, HeightAt(q.x, q.y) + 0.03f, q.y));
-                        var col = new Color(0.52f, 0.44f, 0.32f, 0.85f); c.Add(col);
-                    }
-                    if (s > 0) { int k = s * 2; t.AddRange(new[] { k - 2, k, k - 1, k - 1, k, k + 1 }); }
-                }
-                var mesh = Own(new Mesh { name = "Path " + (i + 1) });
-                mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0);
-                mesh.RecalculateNormals(); mesh.RecalculateBounds();
-                AddMesh("Path " + (i + 1), parent, mesh, LandscapeMaterial, false, false);
-            }
-        }
     }
 }

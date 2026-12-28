@@ -38,7 +38,7 @@ namespace DiscGolf.World
             go.transform.localRotation = rot;
             go.transform.localScale = scale;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterial = RockMaterial;
+            Shapes.SetMaterials(go.AddComponent<MeshRenderer>(), mesh, RockMaterial);
             if (meshCollider)
             {
                 var mc = go.AddComponent<MeshCollider>();

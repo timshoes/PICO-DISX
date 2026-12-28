@@ -38,6 +38,8 @@ namespace DiscGolf.Course
         public float StandBehindLie = 0.5f;
         [Tooltip("Never stand closer than this to the basket after a throw (m).")]
         public float MinBasketStand = 2.2f;
+        [Tooltip("A disc that stops this close to the basket (m) is tapped in for one more stroke.")]
+        public float TapInDistance = 1.0f;
         [Tooltip("Where you stand on the tee: this far behind its centre, m.")]
         public float TeeStandBack = 0.8f;
 
@@ -342,6 +344,19 @@ namespace DiscGolf.Course
             if (CourseRoot != null) { _lastLieCourse = CourseRoot.InverseTransformPoint(lie); _hasLastLie = true; }
             // Keep the landed disc with the course so it slides along and marks the lie.
             if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
+            // A disc that stops right under the basket is a gimme: the tap-in counts as one more
+            // stroke and the hole is done, instead of fiddling with a putt from half a metre.
+            if (Basket != null && Vector3.ProjectOnPlane(Basket.position - lie, Vector3.up).magnitude < TapInDistance)
+            {
+                Strokes++;
+                Complete = true;
+                Card[HoleNumber] = (Strokes, Par, Redos);
+                Status = $"Tapped in! {Strokes} ({ScoreName(Strokes, Par)})";
+                _hub.LockThrows("hole complete, use Replay or Next hole");
+                Debug.Log($"[DISX] {HoleName} complete: {Strokes} strokes, par {Par} ({ScoreName(Strokes, Par)}), tapped in");
+                UpdateScoreboard();
+                return;
+            }
             if (Terrain != null) Terrain.SetLie(lie);
             MoveToLie(lie);
         }

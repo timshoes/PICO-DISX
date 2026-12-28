@@ -30,6 +30,7 @@ namespace DiscGolf.World
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
         public Material WaterMaterial;
+        public Material FoliageMaterial;
         public Material WaterfallMaterial;
         public Material RainbowMaterial;
         public Material MistMaterial;
@@ -43,6 +44,14 @@ namespace DiscGolf.World
         [Header("Detail (scaled by device)")]
         public float CellSize = 6f;
         public int MaxPines = 520;
+        [Tooltip("Distinct branch-and-needle conifers per world (each placed many times, scaled and turned).")]
+        public int NearTreeVariants = 6;
+        [Tooltip("Trees this close to a hole (m) are built from branches and needle sprays.")]
+        public float NearTreeDistance = 80f;
+        [Tooltip("Size of a group of near trees (m), the unit of culling and detail level.")]
+        public float NearCell = 32f;
+        [Tooltip("Screen height below which a near group switches to solid pines.")]
+        public float NearTreeLodHeight = 0.11f;
 
         public bool IsReady { get; private set; }
         public float Progress { get; private set; }
@@ -265,6 +274,7 @@ namespace DiscGolf.World
             foreach (var m in _owned) Kill(m);
             _owned.Clear();
             WaterfallSpots.Clear(); TreeSpots.Clear();
+            Shapes.FoliageMaterial = FoliageMaterial;
             Root = new GameObject("Generated World").transform;
             Root.SetParent(Parent != null ? Parent : transform, false);
             PushCourseSpace();
@@ -321,7 +331,7 @@ namespace DiscGolf.World
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = mat;
+            Shapes.SetMaterials(r, mesh, mat);
             r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             if (collide) go.AddComponent<MeshCollider>().sharedMesh = mesh;
             return go;
@@ -566,6 +576,12 @@ namespace DiscGolf.World
             parent.SetParent(Root, false);
             var variants = new Mesh[4];
             for (int i = 0; i < variants.Length; i++) variants[i] = Own(Shapes.Pine(Recipe.Seed * 31 + i));
+            // Near the holes the trees are real branches and needle sprays; farther off (and as each
+            // near group's distant level of detail) the solid pines stand in.
+            var real = new Mesh[Mathf.Max(1, NearTreeVariants)];
+            for (int i = 0; i < real.Length; i++) real[i] = Own(Shapes.ConiferReal(Recipe.Seed * 37 + i, 0.85f + 0.3f * (i % 3) / 2f));
+            var near = new Dictionary<Vector2Int, (List<CombineInstance> bark, List<CombineInstance> leaves, List<CombineInstance> solid)>();
+            var trunks = new GameObject("Tree trunks").transform; trunks.SetParent(parent, false);
             var combine = new List<CombineInstance>();
             int placed = 0, batch = 0, target = Mathf.RoundToInt(MaxPines * Mathf.Clamp01(Recipe.Forest * 1.6f));
             float lx0 = -WallFootLeft(0f) + 15f, lx1 = WallFootRight(0f) - 15f;
@@ -580,13 +596,59 @@ namespace DiscGolf.World
                 if (HeightAt(x + 3f, z) - HeightAt(x - 3f, z) > 2.5f || HeightAt(x, z + 3f) - HeightAt(x, z - 3f) > 2.5f) continue;
                 if (Fbm(x * 0.02f + 70f, z * 0.02f, 3) < 0.62f - Recipe.Forest * 0.25f) continue;  // groves, not an even scatter
                 float s = 1.2f + (float)_rnd.NextDouble() * 1.6f;
-                var m = Matrix4x4.TRS(new Vector3(x, h - 0.2f, z), Quaternion.Euler(0f, (float)_rnd.NextDouble() * 360f, 0f), new Vector3(s, s * (0.9f + 0.3f * (float)_rnd.NextDouble()), s));
-                combine.Add(new CombineInstance { mesh = variants[placed % variants.Length], transform = m });
+                float yaw = (float)_rnd.NextDouble() * 360f, stretch = 0.9f + 0.3f * (float)_rnd.NextDouble();
+                var m = Matrix4x4.TRS(new Vector3(x, h - 0.2f, z), Quaternion.Euler(0f, yaw, 0f), new Vector3(s, s * stretch, s));
+                bool isNear = HasCourse && Course.Nearest(x, z, out float dHole, out _) != null && dHole < NearTreeDistance;
+                if (isNear)
+                {
+                    // The solid pines are about 1.2 times the real ones' size at the same scale.
+                    float rs = s * 1.1f;
+                    var mr = Matrix4x4.TRS(new Vector3(x, h - 0.1f, z), Quaternion.Euler(0f, yaw, 0f), new Vector3(rs, rs * stretch, rs));
+                    var key = new Vector2Int(Mathf.FloorToInt(x / NearCell), Mathf.FloorToInt(z / NearCell));
+                    if (!near.TryGetValue(key, out var cell)) { cell = (new List<CombineInstance>(), new List<CombineInstance>(), new List<CombineInstance>()); near[key] = cell; }
+                    var mesh = real[placed % real.Length];
+                    cell.bark.Add(new CombineInstance { mesh = mesh, subMeshIndex = 0, transform = mr });
+                    cell.leaves.Add(new CombineInstance { mesh = mesh, subMeshIndex = 1, transform = mr });
+                    cell.solid.Add(new CombineInstance { mesh = variants[placed % variants.Length], transform = m });
+                    // A disc that hits the trunk stops there.
+                    var tc = new GameObject("Trunk").AddComponent<CapsuleCollider>();
+                    tc.transform.SetParent(trunks, false);
+                    tc.transform.localPosition = new Vector3(x, h, z);
+                    tc.radius = 0.28f * rs; tc.height = 9f * rs * stretch; tc.center = new Vector3(0f, tc.height * 0.5f, 0f);
+                }
+                else combine.Add(new CombineInstance { mesh = variants[placed % variants.Length], transform = m });
                 if (placed % 7 == 0) TreeSpots.Add(new Vector3(x, h + 6f * s, z));
                 placed++;
                 if (combine.Count >= 60) { FlushForest(parent, combine, batch++); yield return null; }
             }
             if (combine.Count > 0) FlushForest(parent, combine, batch++);
+            int cells = 0, nearTrees = 0;
+            foreach (var kv in near)
+            {
+                var cell = kv.Value;
+                nearTrees += cell.solid.Count;
+                var go = new GameObject("Near trees " + kv.Key);
+                go.transform.SetParent(parent, false);
+                Mesh Combined(string n, List<CombineInstance> list)
+                {
+                    var mesh = Own(new Mesh { name = n, indexFormat = IndexFormat.UInt32 });
+                    mesh.CombineMeshes(list.ToArray(), true, true);
+                    mesh.RecalculateBounds();
+                    return mesh;
+                }
+                var bark = AddMesh("Bark", go.transform, Combined("Near bark", cell.bark), LandscapeMaterial, false);
+                var leaves = AddMesh("Needles", go.transform, Combined("Near needles", cell.leaves), FoliageMaterial != null ? FoliageMaterial : LandscapeMaterial, false);
+                var solid = AddMesh("Far", go.transform, Combined("Near solid", cell.solid), LandscapeMaterial, false);
+                var lod = go.AddComponent<LODGroup>();
+                lod.SetLODs(new[]
+                {
+                    new LOD(NearTreeLodHeight, new Renderer[] { bark.GetComponent<Renderer>(), leaves.GetComponent<Renderer>() }),
+                    new LOD(0.004f, new Renderer[] { solid.GetComponent<Renderer>() }),
+                });
+                lod.RecalculateBounds();
+                if (++cells % 6 == 0) yield return null;
+            }
+            Debug.Log($"[DISX] Forest: {placed} pines, {nearTrees} of them branch-and-needle trees in {cells} groups");
         }
 
         void FlushForest(Transform parent, List<CombineInstance> combine, int index)

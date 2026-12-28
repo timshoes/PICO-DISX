@@ -247,6 +247,7 @@ namespace DiscGolf.EditorTools
             world.Parent = island.transform;
             world.LandscapeMaterial = LandscapeBuilder.LandscapeMat;
             world.WaterMaterial = LandscapeBuilder.WaterMat;
+            world.FoliageMaterial = LandscapeBuilder.FoliageMat;
             world.WaterfallMaterial = LandscapeBuilder.WaterfallMat;
             world.RainbowMaterial = LandscapeBuilder.RainbowMat;
             world.MistMaterial = LandscapeBuilder.MistMat;

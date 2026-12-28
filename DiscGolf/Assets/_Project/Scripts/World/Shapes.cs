@@ -4,7 +4,7 @@ using UnityEngine;
 namespace DiscGolf.World
 {
     /// <summary>Seeded meshes for natural things: every seed gives a different tree or rock.</summary>
-    public static class Shapes
+    public static partial class Shapes
     {
         /// <summary>A conifer: trunk and stacked, slightly drooping, uneven tiers. Colours baked in.</summary>
         public static Mesh Pine(int seed)
@@ -193,6 +193,12 @@ namespace DiscGolf.World
             float spin = R() * 6.3f;
             Color fLow = new Color(0.08f, 0.20f, 0.08f, 0.4f), fHigh = new Color(0.20f, 0.36f, 0.14f, 1f);
             Color limbCol = new Color(0.40f, 0.22f, 0.13f, 0.6f);
+            var cards = new Cards
+            {
+                NormalAt = p => (p - new Vector3(0f, p.y - 4f, 0f)).normalized,
+                SwayAt = p => Mathf.Pow(Mathf.Clamp01(p.y / height), 2f) * 0.25f,
+            };
+            Color sBase = new Color(0.16f, 0.25f, 0.13f), sTip = new Color(0.30f, 0.42f, 0.20f);
             for (int i = 0; i < limbs; i++)
             {
                 float f = Mathf.Lerp(0.50f, 0.95f, Mathf.Pow(i / (float)(limbs - 1), 0.85f)) + (R() - 0.5f) * 0.04f;
@@ -207,13 +213,13 @@ namespace DiscGolf.World
                 float lr = Mathf.Lerp(0.55f, 0.25f, (f - 0.5f) / 0.45f);
                 Tube(v, c, t, p0, p1, lr, lr * 0.65f, limbCol);
                 Tube(v, c, t, p1, p2, lr * 0.65f, lr * 0.3f, limbCol);
-                int pads = 2 + rnd.Next(2);
+                int pads = 4 + rnd.Next(2);
                 for (int k = 0; k < pads; k++)
                 {
-                    float u = Mathf.Lerp(0.45f, 1.05f, k / (float)Mathf.Max(1, pads - 1));
+                    float u = Mathf.Lerp(0.3f, 1.08f, k / (float)Mathf.Max(1, pads - 1));
                     Vector3 at = Vector3.Lerp(p0, p2, u) + new Vector3(R() - 0.5f, 0.3f + R() * 0.5f, R() - 0.5f) * 1.2f;
                     float s = reach * (0.32f + 0.18f * R()) + 1.0f;
-                    Puff(v, c, t, at, new Vector3(s, s * (0.42f + 0.15f * R()), s * (0.8f + 0.4f * R())), a, rnd, fLow, fHigh);
+                    SprayCluster(cards, at, (d + Vector3.up * 0.35f).normalized, s * 1.5f, rnd, sBase, sTip);
                 }
             }
             // A few dead stubs below the crown and a narrow rounded leader on top.
@@ -224,8 +230,8 @@ namespace DiscGolf.World
                 float a = R() * 6.3f; Vector3 d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 Tube(v, c, t, d * trunkR * 0.7f + Vector3.up * y, d * (trunkR + 1.2f + R()) + Vector3.up * (y - 0.3f), 0.22f, 0.08f, limbCol);
             }
-            Puff(v, c, t, new Vector3(0f, height * 0.97f, 0f), new Vector3(2.6f, 3.2f, 2.6f), 0f, rnd, fLow, fHigh);
-            return Tag(Finish("Sequoia " + seed, v, c, t, 0.4f), true, FoliageOrBark);
+            for (int k = 0; k < 6; k++) SprayCluster(cards, new Vector3((R() - 0.5f) * 2f, height * (0.88f + 0.02f * k), (R() - 0.5f) * 2f), (Vector3.up + new Vector3(R() - 0.5f, 0f, R() - 0.5f)).normalized, 3.2f, rnd, sBase, sTip);
+            return Join("Sequoia " + seed, Tag(Finish("Sequoia bark " + seed, v, c, t, 0f), true, _ => Bark), cards.ToMesh("Sequoia sprays"));
         }
 
         /// <summary>A tapered six-sided tube from a to b (limbs and branches).</summary>
