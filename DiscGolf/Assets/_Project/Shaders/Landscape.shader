@@ -11,6 +11,10 @@ Shader "DiscGolf/Landscape"
         _HazeColor ("Haze colour (a: strength)", Color) = (0.70, 0.80, 0.92, 0.6)
         _HazeDistance ("Haze distance (m)", Float) = 2200
         _Smoothness ("Smoothness", Range(0, 1)) = 0.1
+        [NoScaleOffset] _Grain ("Surface grain (array)", 2DArray) = "" {}
+        [NoScaleOffset] _Bumps ("Surface bumps (array)", 2DArray) = "" {}
+        _BumpStrength ("Bump strength", Range(0, 2)) = 0.9
+        _ColourDepth ("Colour depth (gain after squaring)", Range(0.5, 3)) = 1.7
     }
     SubShader
     {
@@ -26,10 +30,15 @@ Shader "DiscGolf/Landscape"
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma shader_feature_local _SURFACES
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             TEXTURE2D(_DetailTex); SAMPLER(sampler_DetailTex);
+            TEXTURE2D_ARRAY(_Grain); SAMPLER(sampler_Grain);
+            TEXTURE2D_ARRAY(_Bumps);
+            float4x4 _DisxCourseFromWorld;
+            float4 _DisxWind;   // xz: the wind, world space (m/s); set by the game
             CBUFFER_START(UnityPerMaterial)
                 float4 _DetailTex_ST;
                 float _DetailScale;
@@ -37,6 +46,8 @@ Shader "DiscGolf/Landscape"
                 float4 _HazeColor;
                 float _HazeDistance;
                 float _Smoothness;
+                float _BumpStrength;
+                float _ColourDepth;
             CBUFFER_END
             #include "LandscapeCommon.hlsl"
 
@@ -46,6 +57,7 @@ Shader "DiscGolf/Landscape"
                 float3 normalOS : NORMAL;
                 half4 color : COLOR;
                 float2 uv : TEXCOORD0;
+                float2 sway : TEXCOORD1;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings
@@ -54,7 +66,8 @@ Shader "DiscGolf/Landscape"
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS : TEXCOORD1;
                 float3 positionOS : TEXCOORD2;
-                float flags : TEXCOORD3;
+                float2 flags : TEXCOORD3;      // x: no strata, y: surface id (0 auto from colour, 1-9 a layer, 10 none)
+                float3 positionCourse : TEXCOORD4;
                 half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -65,27 +78,91 @@ Shader "DiscGolf/Landscape"
                 UNITY_SETUP_INSTANCE_ID(v);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                if (v.sway.x > 0.0)
+                {
+                    // Wind: a slow sway and a quicker flutter, out of step from place to place, with gusts.
+                    float3 pc = mul(_DisxCourseFromWorld, float4(o.positionWS, 1.0)).xyz;
+                    float2 w = _DisxWind.xz;
+                    float speed = length(w);
+                    float2 dir = speed > 0.01 ? w / speed : float2(0.8, 0.6);
+                    float t = _Time.y;
+                    float phase = dot(pc.xz, float2(0.13, 0.09));
+                    float gust = sin(t * 0.35 + pc.x * 0.01) * 0.5 + 0.5;
+                    float push = (0.35 + 0.65 * gust) * (0.6 + saturate(speed / 4.0));
+                    float wave = sin(t * 1.6 + phase) * 0.7 + sin(t * 4.1 + phase * 2.7) * 0.3;
+                    float2 off = dir * v.sway.x * push * (0.55 + wave * 0.6);
+                    o.positionWS += float3(off.x, 0, off.y);
+                }
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.positionOS = v.positionOS.xyz;
                 o.color = v.color;
-                o.flags = v.uv.x;
+                o.flags = v.uv;
+                o.positionCourse = mul(_DisxCourseFromWorld, float4(o.positionWS, 1.0)).xyz;
                 return o;
             }
 
             // Cheap value noise in course space, for variation larger than the detail texture.
             half Patch(float2 p) { return SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p).r; }
 
+        #if defined(_SURFACES)
+            // Metres per repeat of each scanned surface, in layer order (see SurfaceAtlas.cs).
+            static const float Repeat[9] = { 3.0, 2.0, 3.5, 2.5, 6.0, 7.0, 5.0, 2.2, 1.8 };
+            // How strongly each scan shows (grain contrast) and how deep its bumps read.
+            static const float Contrast[9] = { 1.7, 1.4, 1.6, 1.6, 1.7, 1.6, 1.7, 2.6, 1.7 };
+            static const float Depth[9] = { 1.0, 0.7, 1.1, 1.1, 1.3, 1.3, 1.3, 1.8, 0.9 };
+
+            // One scanned surface, projected from above and from the side that faces most toward
+            // the surface (two samples, not three: a phone GPU budget). Returns the grain (about 1 on
+            // average) and adds its bumps to the course-space normal.
+            half3 Surface(float3 p, float3 nC, float layer, half bump, half far, inout float3 pert)
+            {
+                // Far away the same scan, seven times larger: cliffs and meadows keep their grain at
+                // a hundred metres instead of blurring to one colour, and the repeat stops showing.
+                float s = 1.0 / (Repeat[(int)layer] * (far > 0.5 ? 7.0 : 1.0));
+                float3 an = abs(nC);
+                half wTop = an.y * an.y; wTop *= wTop;
+                half side = max(an.x, an.z);
+                half wSide = side * side; wSide *= wSide;
+                half sum = wTop + wSide; wTop /= sum; wSide /= sum;
+                bool xSide = an.x > an.z;
+                half3 g = 0;
+                if (wTop > 0.02)
+                {
+                    float2 uv = p.xz * s;
+                    g += SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv, layer).rgb * wTop;
+                    if (bump > 0.01)
+                    {
+                        half2 b = SAMPLE_TEXTURE2D_ARRAY(_Bumps, sampler_Grain, uv, layer).rg * 2.0 - 1.0;
+                        pert += float3(b.x, 0, b.y) * wTop;
+                    }
+                }
+                if (wSide > 0.02)
+                {
+                    float2 uv = (xSide ? p.zy : p.xy) * s;
+                    g += SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv, layer).rgb * wSide;
+                    if (bump > 0.01)
+                    {
+                        half2 b = SAMPLE_TEXTURE2D_ARRAY(_Bumps, sampler_Grain, uv, layer).rg * 2.0 - 1.0;
+                        pert += (xSide ? float3(0, b.y, b.x) : float3(b.x, b.y, 0)) * wSide;
+                    }
+                }
+                int li = (int)layer;
+                pert *= Depth[li];
+                return max(1.0 + (g * 2.5 - 1.0) * Contrast[li], 0.05);
+            }
+        #endif
+
             half4 frag(Varyings i) : SV_Target
             {
                 float3 n = normalize(i.normalWS);
-                float3 p = i.positionOS;
+                float3 p = i.positionCourse;
                 half3 base = i.color.rgb;
                 // What is this surface? Read from its baked colour: foliage is green-led, sandstone
                 // red-led. Everything else (granite, dirt, wood) gets the plain treatment.
                 half foliage = saturate((base.g - max(base.r, base.b) * 1.08) * 9.0);
                 // uv.x = 1 marks surfaces that are red but not layered rock (sequoia bark, wood).
-                half sand = saturate((base.r - base.g * 1.2) * 7.0) * saturate((base.r - base.b * 1.5) * 7.0) * (1.0 - saturate(i.flags));
+                half sand = saturate((base.r - base.g * 1.2) * 7.0) * saturate((base.r - base.b * 1.5) * 7.0) * (1.0 - saturate(i.flags.x));
                 float steep = saturate((0.75 - n.y) * 3.0);
 
                 // Detail: two scales of noise in the course's own space (no swimming when the course
@@ -100,7 +177,11 @@ Shader "DiscGolf/Landscape"
                 // Big soft patches (tens of metres) so a meadow or a forest is never one flat colour:
                 // drier yellow-green, lusher blue-green, sun-bleached rock.
                 half big = Patch(p.xz * 0.006) * 2.0 - 1.0;
-                half3 albedo = base;
+                // The builder paints in display colours; light works in linear ones. Squaring (about
+                // gamma 2) restores the depth of colour a real meadow or cliff has, instead of pastel.
+                half3 albedo = base * base * _ColourDepth;
+                half aLum = dot(albedo, half3(0.3, 0.55, 0.15));
+                albedo = lerp(aLum.xxx, albedo, 0.62);   // nature is greyer than paint
                 albedo *= 1.0 + big * 0.10;
                 albedo.r += big * 0.035 * (foliage + 0.3);
                 albedo.b -= big * 0.02 * foliage;
@@ -116,7 +197,48 @@ Shader "DiscGolf/Landscape"
                 banded *= 1.0 - varnish * 0.32;
                 albedo = lerp(albedo, banded, sand);
 
+            #if defined(_SURFACES)
+                // Scanned surfaces. Objects say what they are (uv.y); the ground is read from its
+                // colour and slope: green is meadow, red is desert dirt or sandstone, grey or steep is
+                // rock, the rest forest floor.
+                float id = floor(i.flags.y + 0.5);
+                albedo *= 1.0 + detail * _DetailStrength * 0.35;
+                if (id < 9.5)
+                {
+                    float3 nC = normalize(mul((float3x3)_DisxCourseFromWorld, n));
+                    float dist = length(GetCameraPositionWS() - i.positionWS);
+                    half bump = _BumpStrength * saturate(1.6 - dist / 45.0);
+                    half far = dist > 70.0 + big * 25.0 ? 1.0 : 0.0;
+                    float layerA, layerB; half t;
+                    if (id > 0.5) { layerA = id - 1.0; layerB = layerA; t = 0; }
+                    else
+                    {
+                        half mx = max(base.r, max(base.g, base.b)), mn = min(base.r, min(base.g, base.b));
+                        half grey = saturate((0.28 - (mx - mn) / max(mx, 1e-3)) * 5.0);
+                        half green = saturate((base.g - max(base.r, base.b) * 1.04) * 10.0);
+                        half red = sand;
+                        half jitter = big * 0.25;
+                        layerA = red > 0.45 + jitter ? 2.0 : (green > 0.3 + jitter ? 0.0 : 3.0);
+                        layerB = red > 0.45 ? 5.0 : (green > 0.25 ? 6.0 : 4.0);
+                        t = saturate(max(steep * 1.6 - 0.2, grey * (1.0 - green) * 0.9) + jitter * 0.4);
+                    }
+                    float3 pert = 0;
+                    half3 g = 1;
+                    if (t < 0.98) g = Surface(p, nC, layerA, bump, far, pert);
+                    if (t > 0.02)
+                    {
+                        float3 pertB = 0;
+                        half3 gB = Surface(p, nC, layerB, bump, far, pertB);
+                        g = t < 0.98 ? lerp(g, gB, t) : gB;
+                        pert = lerp(pert, pertB, t);
+                    }
+                    albedo *= g;
+                    nC = normalize(nC + (pert - nC * dot(pert, nC)) * bump);
+                    n = normalize(mul(transpose((float3x3)_DisxCourseFromWorld), nC));
+                }
+            #else
                 albedo *= 1.0 + detail * _DetailStrength * lerp(1.0, 1.35, sand);
+            #endif
 
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light sun = GetMainLight(shadowCoord);
@@ -139,7 +261,7 @@ Shader "DiscGolf/Landscape"
 
                 // A little grade: richer colour, gentle shoulder on the highlights.
                 half luma = dot(c, half3(0.299, 0.587, 0.114));
-                c = lerp(luma.xxx, c, 1.08);
+                c = lerp(luma.xxx, c, 1.0);
                 c = c / (1.0 + c * 0.30) * 1.0;
 
                 c = ApplyHaze(c, i.positionWS);

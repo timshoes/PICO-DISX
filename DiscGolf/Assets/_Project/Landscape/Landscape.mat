@@ -11,7 +11,8 @@ Material:
   m_Shader: {fileID: 4800000, guid: 8a7dc0266e8186a4f8133365c129ef66, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
-  m_ValidKeywords: []
+  m_ValidKeywords:
+  - _SURFACES
   m_InvalidKeywords: []
   m_LightmapFlags: 4
   m_EnableInstancingVariants: 1
@@ -23,12 +24,22 @@ Material:
   m_SavedProperties:
     serializedVersion: 3
     m_TexEnvs:
+    - _Bumps:
+        m_Texture: {fileID: 18700000, guid: 9a9e0b2ec72662c4b9601638f6120f0e, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     - _DetailTex:
         m_Texture: {fileID: 2800000, guid: 298c9d5935ea8b945abb4cd5e57a4790, type: 3}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
+    - _Grain:
+        m_Texture: {fileID: 18700000, guid: 251cef839b1180a46ae4eb20286994a5, type: 3}
+        m_Scale: {x: 1, y: 1}
+        m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
+    - _BumpStrength: 0.9
+    - _ColourDepth: 1.7
     - _DetailScale: 0.35
     - _DetailStrength: 0.35
     - _HazeDistance: 1100

@@ -196,14 +196,14 @@ namespace DiscGolf.EditorTools
             // Light and environment
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.4f;
+            sun.intensity = 1.6f;
             sun.color = new Color(1f, 0.93f, 0.82f);
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
             RenderSettings.sun = sun;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.44f, 0.54f, 0.68f);
-            RenderSettings.ambientEquatorColor = new Color(0.40f, 0.43f, 0.40f);
+            RenderSettings.ambientSkyColor = new Color(0.38f, 0.47f, 0.62f);
+            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.37f, 0.35f);
             RenderSettings.ambientGroundColor = new Color(0.22f, 0.21f, 0.16f);
             RenderSettings.skybox = mats["Sky"];
 

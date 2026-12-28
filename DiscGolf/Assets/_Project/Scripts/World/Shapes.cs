@@ -29,7 +29,17 @@ namespace DiscGolf.World
                 float g = R() * 0.04f;
                 Color low = new Color(0.05f + g + hue * 0.4f, 0.15f + g + hue, 0.08f + blue, 0.35f);
                 Color high = new Color(0.12f + g + hue * 0.5f, 0.29f + g + hue, 0.14f + blue, 1f);
-                Cone(verts, cols, tris, baseY, r, 0.05f, h, 13, low, high, 0.7f, rnd);
+                // A dense inner cone, then drooping branch fans that break the outline, so the tree has
+                // a ragged silhouette with gaps instead of reading as stacked skirts.
+                Cone(verts, cols, tris, baseY + h * 0.15f, r * 0.62f, 0.05f, h * 0.9f, 9, low, high, 0.35f, rnd);
+                int fans = 6 + rnd.Next(3);
+                float spin = R() * 6.3f;
+                for (int k = 0; k < fans; k++)
+                {
+                    float a = spin + (k + (R() - 0.5f) * 0.5f) / fans * Mathf.PI * 2f;
+                    float len = r * (0.85f + 0.3f * R());
+                    Branch(verts, cols, tris, baseY + h * (0.35f + 0.25f * R()), a, len, len * (0.3f + 0.15f * R()), low, high);
+                }
             }
             var mesh = new Mesh { name = "Pine " + seed };
             mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
@@ -38,8 +48,27 @@ namespace DiscGolf.World
             var n = mesh.normals;
             for (int i = 0; i < n.Length; i++) n[i] = (n[i] + Vector3.up * 0.7f).normalized;
             mesh.normals = n;
+            // Wind: the crown sways, more toward the top; the trunk barely.
+            var sway = new Vector2[verts.Count];
+            for (int i = 0; i < sway.Length; i++) sway[i] = new Vector2(Mathf.Pow(Mathf.Clamp01(verts[i].y / height), 1.6f) * 0.22f, 0f);
+            mesh.uv2 = sway;
             mesh.RecalculateBounds();
-            return mesh;
+            return Tag(mesh, false, FoliageOrBark);
+        }
+
+        /// <summary>One drooping, two-sided branch fan from the trunk, tapering to a point.</summary>
+        static void Branch(List<Vector3> v, List<Color> c, List<int> t, float y, float ang, float len, float droop, Color low, Color high)
+        {
+            Vector3 d = new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)), s = new Vector3(-d.z, 0f, d.x);
+            int b = v.Count;
+            v.Add(d * 0.12f + s * len * 0.16f + Vector3.up * y); c.Add(low);
+            v.Add(d * 0.12f - s * len * 0.16f + Vector3.up * y); c.Add(low);
+            v.Add(d * len * 0.55f + s * len * 0.30f + Vector3.up * (y - droop * 0.35f)); c.Add(Color.Lerp(low, high, 0.6f));
+            v.Add(d * len * 0.55f - s * len * 0.30f + Vector3.up * (y - droop * 0.35f)); c.Add(Color.Lerp(low, high, 0.6f));
+            v.Add(d * len + Vector3.up * (y - droop)); c.Add(high);
+            int[] f = { 0, 2, 1, 1, 2, 3, 2, 4, 3 };
+            for (int i = 0; i < f.Length; i += 3) { t.Add(b + f[i]); t.Add(b + f[i + 1]); t.Add(b + f[i + 2]); }
+            for (int i = 0; i < f.Length; i += 3) { t.Add(b + f[i]); t.Add(b + f[i + 2]); t.Add(b + f[i + 1]); }
         }
 
         static void Cone(List<Vector3> v, List<Color> c, List<int> t, float y0, float r0, float r1, float h, int sides, Color low, Color high, float jag, System.Random rnd)
@@ -94,10 +123,12 @@ namespace DiscGolf.World
                 for (int j = 0; j <= around; j++)
                 {
                     float a = j / (float)around * Mathf.PI * 2f;
-                    Vector3 dir = up * Mathf.Cos(a) + side * Mathf.Sin(a) * 1.5f * depth;
+                    Vector3 dir = up * Mathf.Cos(a) + side * Mathf.Sin(a) * 1.9f * depth;
                     Vector3 p = c + dir * thick;
                     float n = Mathf.PerlinNoise(p.x * 0.35f + nseed, p.y * 0.35f + p.z * 0.2f) * 0.6f + Mathf.PerlinNoise(p.x * 1.1f, p.y * 1.1f + p.z * 0.7f + nseed) * 0.4f;
-                    p += dir.normalized * (n - 0.5f) * 1.8f * span / 8f;
+                    // Weathering: big lumps, then hard and soft layers that step the surface in and out.
+                    float layer = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((Mathf.PerlinNoise(p.y * 0.9f + nseed, 2.3f) - 0.4f) * 3f));
+                    p += dir.normalized * ((n - 0.5f) * 2.6f + (layer - 0.5f) * 0.9f) * span / 8f;
                     verts.Add(p);
                     float band = Mathf.Sin(p.y * 2.1f + n * 4f) * 0.5f + 0.5f;
                     Color col = Color.Lerp(sandstone * 0.88f, sandstone * 1.15f + new Color(0.05f, 0.08f, 0.06f), band);
@@ -115,7 +146,7 @@ namespace DiscGolf.World
             var mesh = new Mesh { name = depth > 2f ? "Tunnel " + seed : "Arch " + seed };
             mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            return mesh;
+            return Tag(mesh, false, _ => Sandstone);
         }
 
         /// <summary>
@@ -167,7 +198,7 @@ namespace DiscGolf.World
                 Blob(v, c, t, centre, new Vector3(reach, reach * 0.55f, reach), rnd,
                      new Color(0.10f, 0.24f, 0.10f, 0.45f), new Color(0.22f, 0.40f, 0.16f, 1f));
             }
-            return NoStrata(Finish("Sequoia " + seed, v, c, t, 0.4f));
+            return Tag(Finish("Sequoia " + seed, v, c, t, 0.4f), true, FoliageOrBark);
         }
 
         /// <summary>A saguaro cactus: a ribbed green column with two or three upturned arms.</summary>
@@ -188,33 +219,49 @@ namespace DiscGolf.World
                 Ribbed(v, c, t, new Vector3(0f, y, 0f), side, outLen + r, ra, low, high);
                 Ribbed(v, c, t, new Vector3(0f, y, 0f) + side * (outLen + r), Vector3.up, height * (0.3f + 0.25f * R()), ra, low, high);
             }
-            return Finish("Saguaro " + seed, v, c, t, 0f);
+            return Tag(Finish("Saguaro " + seed, v, c, t, 0f), false, _ => Plain);
         }
 
-        /// <summary>A banded red sandstone hoodoo: a stack of weathered drums with a capstone.</summary>
+        /// <summary>
+        /// A red sandstone hoodoo, as in Bryce: a column of many thin hard and soft layers, so the
+        /// outline steps in and out unevenly; it wanders off the vertical, is lumpy in plan, flares
+        /// into a scree skirt at the foot and carries a flat, overhanging caprock of harder, paler stone.
+        /// </summary>
         public static Mesh Hoodoo(int seed, Color sandstone)
         {
             var rnd = new System.Random(seed);
             float R() => (float)rnd.NextDouble();
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
-            float height = 7f + R() * 12f, r = 1.4f + R() * 1.6f;
-            const int sides = 12, rings = 16;
-            float ox = R() * 30f;
+            float height = 7f + R() * 12f, r = 1.3f + R() * 1.5f;
+            const int sides = 20, rings = 46;
+            float ox = R() * 30f, oz = R() * 30f, ph1 = R() * 6.3f, ph2 = R() * 6.3f;
+            float lobe2 = 0.10f + R() * 0.14f, lobe3 = 0.05f + R() * 0.10f;
+            float capFrom = 0.91f + R() * 0.04f, capWide = 0.72f + R() * 0.3f;
+            Color cap = Color.Lerp(sandstone, new Color(0.78f, 0.70f, 0.58f), 0.55f);
             for (int k = 0; k <= rings; k++)
             {
                 float f = k / (float)rings, y = f * height;
-                // Pinched waists between harder bands, a wider cap at the top.
-                float waist = 0.75f + 0.25f * Mathf.Sin(f * Mathf.PI * (3f + R() * 0.2f) + ox);
-                float rr = r * Mathf.Lerp(1.25f, 0.7f, f) * waist * (f > 0.88f ? 1.35f : 1f);
+                // Hard layers stand out, soft ones are cut back: a stepped, uneven profile.
+                float hard = Mathf.PerlinNoise(y * 0.41f + ox, 1.7f) * 0.55f + Mathf.PerlinNoise(y * 1.3f + oz, 4.2f) * 0.3f + Mathf.PerlinNoise(y * 3.1f + ox, 7.7f) * 0.15f;
+                float step = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((hard - 0.38f) * 3.2f));
+                float profile = Mathf.Lerp(0.76f, 1.0f, step);
+                float taper = Mathf.Lerp(1.05f, 0.72f, Mathf.Pow(f, 0.8f));
+                float skirt = 1f + 0.55f * Mathf.Exp(-y / 1.6f);
+                bool isCap = f >= capFrom;
+                float rr = isCap ? r * capWide * (k == rings ? 0.92f : 1f) : r * profile * taper * skirt;
+                // The axis wanders, so no two hoodoos stand quite straight.
+                Vector3 axis = new Vector3((Mathf.PerlinNoise(y * 0.07f + ox, 9f) - 0.5f) * 1.6f, y, (Mathf.PerlinNoise(y * 0.07f + oz, 3f) - 0.5f) * 1.6f);
                 for (int s = 0; s <= sides; s++)
                 {
                     float a = s / (float)sides * Mathf.PI * 2f;
-                    float n = Mathf.PerlinNoise(Mathf.Cos(a) * 1.5f + ox, y * 0.3f) * 0.35f;
-                    v.Add(new Vector3(Mathf.Cos(a) * rr * (0.85f + n), y, Mathf.Sin(a) * rr * (0.85f + n)));
-                    float band = Mathf.Sin(y * 2.3f + n * 6f) * 0.5f + 0.5f;
-                    Color col = Color.Lerp(sandstone * 0.82f, sandstone * 1.18f + new Color(0.08f, 0.07f, 0.04f), band);
-                    if (f > 0.88f) col = Color.Lerp(col, new Color(0.80f, 0.70f, 0.55f), 0.5f);
-                    col.a = Mathf.Lerp(0.55f, 1f, f);
+                    float plan = 1f + lobe2 * Mathf.Sin(2f * a + ph1) + lobe3 * Mathf.Sin(3f * a + ph2)
+                               + (Mathf.PerlinNoise(Mathf.Cos(a) * 1.3f + ox + y * 0.15f, Mathf.Sin(a) * 1.3f + y * 0.4f) - 0.5f) * 0.32f;
+                    if (isCap) plan = 1f + (plan - 1f) * 0.5f;
+                    v.Add(axis + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * rr * plan);
+                    // Hard bands paler and pinker, soft ones a deeper orange; the foot in shade.
+                    Color col = Color.Lerp(sandstone * 0.80f, sandstone * 1.12f + new Color(0.07f, 0.05f, 0.04f), step);
+                    if (isCap) col = cap * (0.92f + 0.12f * hard);
+                    col.a = Mathf.Lerp(0.5f, 1f, Mathf.Clamp01(y / 2.5f)) * Mathf.Lerp(0.78f, 1f, step);
                     c.Add(col);
                 }
             }
@@ -224,7 +271,12 @@ namespace DiscGolf.World
                     int a = k * (sides + 1) + s, b = a + 1, d = a + sides + 1, e = d + 1;
                     t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e);
                 }
-            return Finish("Hoodoo " + seed, v, c, t, 0f);
+            // Close the caprock with a flat top.
+            int top = rings * (sides + 1), centre = v.Count;
+            Vector3 mid = Vector3.zero; for (int s = 0; s < sides; s++) mid += v[top + s]; mid /= sides;
+            v.Add(mid + Vector3.up * 0.05f); c.Add(cap);
+            for (int s = 0; s < sides; s++) { t.Add(centre); t.Add(top + s + 1); t.Add(top + s); }
+            return Tag(Finish("Hoodoo " + seed, v, c, t, 0f), false, _ => Sandstone);
         }
 
         /// <summary>
@@ -259,7 +311,7 @@ namespace DiscGolf.World
                     }
                 }
             }
-            return NoStrata(Finish("Footbridge", v, c, t, 0f));
+            return Tag(Finish("Footbridge", v, c, t, 0f), true, _ => Plain);
         }
 
         static void Box(List<Vector3> v, List<Color> c, List<int> t, Vector3 centre, Vector3 size, Color col)
@@ -338,6 +390,22 @@ namespace DiscGolf.World
             return mesh;
         }
 
+        // Scanned surface layers, as the landscape shader reads them from uv.y (layer + 1; 0 means
+        // "read it from the colour", Plain means no scanned surface). Order: see SurfaceAtlas.cs.
+        public const int Meadow = 1, Lawn = 2, DesertDirt = 3, ForestFloor = 4, Granite = 5, Sandstone = 6, MossyRock = 7, Bark = 8, Foliage = 9, Plain = 10;
+
+        static int FoliageOrBark(Color c) => c.g > Mathf.Max(c.r, c.b) * 1.04f ? Foliage : Bark;
+
+        /// <summary>Says what each vertex is made of: uv.x 1 = no sandstone strata, uv.y the surface layer.</summary>
+        public static Mesh Tag(Mesh m, bool noStrata, System.Func<Color, int> surface)
+        {
+            var cols = m.colors;
+            var uv = new Vector2[m.vertexCount];
+            for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(noStrata ? 1f : 0f, i < cols.Length ? surface(cols[i]) : 0);
+            m.uv = uv;
+            return m;
+        }
+
         /// <summary>Marks a mesh as not layered rock (uv.x = 1), so the shader draws no strata on it.</summary>
         public static Mesh NoStrata(Mesh m)
         {
@@ -370,7 +438,7 @@ namespace DiscGolf.World
             var m = new Mesh { name = "Boulder " + seed };
             m.vertices = v; m.triangles = s_Sphere.triangles; m.colors = cols;
             m.RecalculateNormals(); m.RecalculateBounds();
-            return m;
+            return Tag(m, false, c => c.g > Mathf.Max(c.r, c.b) * 1.04f ? MossyRock : Granite);
         }
     }
 }

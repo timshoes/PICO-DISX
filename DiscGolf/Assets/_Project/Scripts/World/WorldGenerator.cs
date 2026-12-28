@@ -17,6 +17,16 @@ namespace DiscGolf.World
     /// </summary>
     public partial class WorldGenerator : MonoBehaviour
     {
+        static readonly int s_CourseFromWorld = Shader.PropertyToID("_DisxCourseFromWorld");
+
+        /// <summary>The landscape shader textures surfaces in course space, so nothing swims while the course slides.</summary>
+        public void PushCourseSpace()
+        {
+            if (Root != null) Shader.SetGlobalMatrix(s_CourseFromWorld, Root.worldToLocalMatrix);
+        }
+
+        void LateUpdate() => PushCourseSpace();
+
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
         public Material WaterMaterial;
@@ -249,6 +259,7 @@ namespace DiscGolf.World
             WaterfallSpots.Clear(); TreeSpots.Clear();
             Root = new GameObject("Generated World").transform;
             Root.SetParent(Parent != null ? Parent : transform, false);
+            PushCourseSpace();
 
             // Heights, a row of the grid at a time.
             _nx = Mathf.CeilToInt((MaxX - MinX) / CellSize); _nz = Mathf.CeilToInt((MaxZ - MinZ) / CellSize);

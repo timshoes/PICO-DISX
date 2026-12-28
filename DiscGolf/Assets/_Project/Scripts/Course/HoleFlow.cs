@@ -444,6 +444,7 @@ namespace DiscGolf.Course
             _windSet = true;
             float a = Random.Range(0f, Mathf.PI * 2f);
             DiscFlight.Wind = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * Random.Range(0.5f, 3f);
+            Shader.SetGlobalVector("_DisxWind", DiscFlight.Wind);   // grass and trees lean with the same wind
             Debug.Log($"[DISX] Wind {DiscFlight.Wind.magnitude:0.0} m/s");
         }
 

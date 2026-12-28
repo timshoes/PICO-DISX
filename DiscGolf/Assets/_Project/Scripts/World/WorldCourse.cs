@@ -203,7 +203,7 @@ namespace DiscGolf.World
             // The fairway itself: shorter, lighter grass (or packed sand in the desert and canyons).
             float fairway = FairwayWeight(x, z);
             bool sandy = hole.Area == Area.RedRock || hole.Area == Area.SlotCanyon || hole.Area == Area.DesertRiver;
-            Color mown = sandy ? Color.Lerp(tint, new Color(0.82f, 0.62f, 0.42f), 0.35f) : Color.Lerp(Recipe.GrassB, new Color(0.50f, 0.66f, 0.26f), 0.5f);
+            Color mown = sandy ? Color.Lerp(tint, new Color(0.82f, 0.62f, 0.42f), 0.35f) : Color.Lerp(Recipe.GrassB, new Color(0.38f, 0.55f, 0.21f), 0.5f);
             c = Color.Lerp(c, mown, Smooth(0.55f, 0.9f, fairway) * 0.55f);
             return c;
         }
@@ -698,6 +698,7 @@ namespace DiscGolf.World
             var cols = new Color[mesh.vertexCount];
             for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.47f, 0.45f, 0.41f, 0.9f);
             mesh.colors = cols;
+            Shapes.Tag(mesh, true, _ => Shapes.Granite);
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             go.GetComponent<MeshRenderer>().sharedMaterial = LandscapeMaterial;
         }

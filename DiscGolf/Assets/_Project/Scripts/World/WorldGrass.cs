@@ -81,6 +81,15 @@ namespace DiscGolf.World
                 var mesh = new Mesh { name = "Grass " + kv.Key };
                 if (b.v.Count > 65000) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
                 mesh.SetVertices(b.v); mesh.SetColors(b.c); mesh.SetNormals(b.n); mesh.SetTriangles(b.t, 0);
+                // uv: no scanned surface on blades; uv2: how far each vertex sways in the wind (m).
+                var uv = new Vector2[b.v.Count]; var sway = new Vector2[b.v.Count];
+                for (int i = 0; i < uv.Length; i++)
+                {
+                    Vector3 q = b.v[i];
+                    uv[i] = new Vector2(0f, Shapes.Plain);
+                    sway[i] = new Vector2(Mathf.Clamp01((q.y - HeightAt(q.x, q.z)) / 0.7f) * 0.07f, 0f);
+                }
+                mesh.uv = uv; mesh.uv2 = sway;
                 mesh.RecalculateBounds();
                 AddMesh("Grass " + kv.Key, root2, Own(mesh), LandscapeMaterial, false, false);
             }
