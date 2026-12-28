@@ -145,6 +145,15 @@ namespace DiscGolf.EditorTools
                 // At your feet: standing on the first fairway, looking down and a little ahead.
                 Vector2 feet = Vector2.Lerp(h1.Tee, h1.Basket, 0.3f);
                 Shot("feet", new Vector3(feet.x, Ground(feet) + 1.65f, feet.y), new Vector3(62f, Yaw(h1.Direction) + 20f, 0f));
+                // The animals, staged in front of the camera (in play they come and go, rarely).
+                {
+                    Vector2 lw = Vector2.Lerp(h1.Tee, h1.Basket, 0.35f) + new Vector2(h1.Direction.y, -h1.Direction.x) * -5f;
+                    var leye = new Vector3(lw.x, Ground(lw) + 1.65f, lw.y);
+                    var lrot = Quaternion.Euler(14f, Yaw(h1.Direction) - 10f, 0f);
+                    world.StageLifeForPicture(leye, lrot * Vector3.forward, true);
+                    Shot("wildlife", leye, lrot.eulerAngles);
+                    world.StageLifeForPicture(leye, lrot * Vector3.forward, false);
+                }
                 // At a pool edge, eye level, looking across the water.
                 if (FindShore(world, out Vector2 shore, out Vector2 across))
                     Shot("pool-edge", new Vector3(shore.x, Ground(shore) + 1.65f, shore.y), new Vector3(7f, Yaw(across), 0f));

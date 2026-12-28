@@ -25,7 +25,7 @@ namespace DiscGolf.World
             if (Root != null) Shader.SetGlobalMatrix(s_CourseFromWorld, Root.worldToLocalMatrix);
         }
 
-        void LateUpdate() { PushCourseSpace(); ApplySun(); }
+        void LateUpdate() { PushCourseSpace(); ApplySun(); if (IsReady) TickLife(); }
 
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
@@ -99,7 +99,7 @@ namespace DiscGolf.World
             if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
         }
 
-        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); }
+        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); ReleaseLife(); }
 
         // ------------------------------------------------------------------ the shape of the land
 
@@ -279,7 +279,7 @@ namespace DiscGolf.World
             if (Root != null) Kill(Root.gameObject);
             foreach (var m in _owned) Kill(m);
             _owned.Clear();
-            WaterfallSpots.Clear(); TreeSpots.Clear();
+            WaterfallSpots.Clear(); TreeSpots.Clear(); PerchSpots.Clear();
             Shapes.FoliageMaterial = FoliageMaterial;
             Root = new GameObject("Generated World").transform;
             Root.SetParent(Parent != null ? Parent : transform, false);
@@ -326,6 +326,7 @@ namespace DiscGolf.World
             yield return BuildForest();
             BuildBoulders();
             yield return BuildCourseAreas();
+            BuildLife();
             Progress = 1f;
             IsReady = true;
             LastBuildSeconds = Time.realtimeSinceStartup - t0;
@@ -633,6 +634,7 @@ namespace DiscGolf.World
                     tc.transform.SetParent(trunks, false);
                     tc.transform.localPosition = new Vector3(x, h, z);
                     tc.radius = 0.28f * rs; tc.height = 9f * rs * stretch; tc.center = new Vector3(0f, tc.height * 0.5f, 0f);
+                    PerchSpots.Add(new Vector4(x, h, z, 0.28f * rs));
                 }
                 else combine.Add(new CombineInstance { mesh = variants[placed % variants.Length], transform = m });
                 if (placed % 7 == 0) TreeSpots.Add(new Vector3(x, h + 6f * s, z));

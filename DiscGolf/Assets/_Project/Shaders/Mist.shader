@@ -3,7 +3,7 @@
 // eye so a puff never fills the view.
 Shader "DiscGolf/Mist"
 {
-    Properties { _Color ("Tint", Color) = (1, 1, 1, 1) }
+    Properties { _Color ("Tint", Color) = (1, 1, 1, 1) _Near ("Fade in from (m)", Float) = 1.5 }
     SubShader
     {
         Tags { "RenderType" = "Transparent" "Queue" = "Transparent" "RenderPipeline" = "UniversalPipeline" }
@@ -20,7 +20,7 @@ Shader "DiscGolf/Mist"
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-            CBUFFER_START(UnityPerMaterial) half4 _Color; CBUFFER_END
+            CBUFFER_START(UnityPerMaterial) half4 _Color; float _Near; CBUFFER_END
             struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; float3 positionWS : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             V vert(A v)
@@ -44,7 +44,7 @@ Shader "DiscGolf/Mist"
                 float dist = length(toCam);
                 half fwd = pow(saturate(dot(toCam / dist, -sun.direction)), 6.0);   // sun behind the spray
                 half3 lit = SampleSH(half3(0, 1, 0)) * 1.1 + sun.color * (0.35 + 1.2 * fwd);
-                a *= saturate((dist - 1.5) / 6.0);   // thin out right in front of the eye
+                a *= saturate((dist - _Near) / (_Near * 4.0));   // thin out right in front of the eye
                 return half4(_Color.rgb * i.color.rgb * lit, a * i.color.a * _Color.a);
             }
             ENDHLSL

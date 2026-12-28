@@ -123,6 +123,15 @@ namespace DiscGolf.World
         [Tooltip("Strength of the rainbow in waterfall mist (it shows only with the sun behind you), 0 to 1.")]
         public float Rainbow = 0.7f;
 
+        [Header("Life")]
+        [Tooltip("How often animals appear: butterflies, a passing flock, a squirrel, a rabbit. 0 never, 1 often.")]
+        public float Wildlife = 0.5f;
+        [Tooltip("Pollen and seeds drifting in the air, 0 to 1.")]
+        public float Pollen = 0.5f;
+
+        /// <summary>The life settings held to their safe ranges.</summary>
+        public void ClampLife() { Wildlife = Mathf.Clamp01(Wildlife); Pollen = Mathf.Clamp01(Pollen); }
+
         /// <summary>The water settings held to their safe ranges.</summary>
         public void ClampWater()
         {

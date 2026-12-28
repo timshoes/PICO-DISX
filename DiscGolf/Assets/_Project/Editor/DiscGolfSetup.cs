@@ -283,6 +283,7 @@ namespace DiscGolf.EditorTools
             world.WaterfallMaterial = LandscapeBuilder.WaterfallMat;
             world.RainbowMaterial = LandscapeBuilder.RainbowMat;
             world.MistMaterial = LandscapeBuilder.MistMat;
+            world.CritterMaterial = LandscapeBuilder.CritterMat;
             world.LightShaftMaterial = LandscapeBuilder.LightShaftMat;
             Prim(PrimitiveType.Cube, "Tee Pad", course, new Vector3(0f, 0.005f, 0.6f), new Vector3(1.5f, 0.02f, 3f), mats["Concrete"]);
             var basket = BuildBasket(course, new Vector3(0f, 0f, 25f), mats);

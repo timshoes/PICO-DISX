@@ -76,6 +76,9 @@ namespace DiscGolf.World
             world.MaxGrassClumps = tier == Tier.Ultra ? 16000 : tier == Tier.Full ? 12000 : 6500;
             world.MaxUndergrowth = tier == Tier.Ultra ? 1200 : tier == Tier.Full ? 900 : 550;
             world.CurvedGrass = tier != Tier.Light;
+            world.LifeButterflies = tier == Tier.Ultra ? 8 : tier == Tier.Full ? 6 : 3;
+            world.LifeBirds = tier == Tier.Light ? 6 : 9;
+            world.LifePollen = tier == Tier.Ultra ? 70 : tier == Tier.Full ? 50 : 24;
             world.NearTreeDistance = tier == Tier.Ultra ? 100f : tier == Tier.Full ? 80f : 60f;
         }
 
