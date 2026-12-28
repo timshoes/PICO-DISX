@@ -66,10 +66,11 @@ Shader "DiscGolf/Water"
                 float2 slope = (float2(a - 0.5, b - 0.5) * 0.35 + (c2 - 0.5) * 0.12) * (0.35 + 0.65 * calm);
                 float3 n = normalize(TransformObjectToWorldNormal(normalize(float3(slope.x, 1, slope.y))));
                 half fres = pow(1 - saturate(dot(n, view)), 4) * 0.85 + 0.08;
-                // The reflection is the sky above: pale at the horizon, deeper blue overhead.
-                float3 r = reflect(-view, n);
-                half3 sky = lerp(_SkyColor.rgb * 1.08 + 0.04, _SkyColor.rgb * 0.78, saturate(r.y * 1.6));
+                // The reflection is the same sky the dome shows (before the world sets it: the old tint).
                 Light sun = GetMainLight();
+                float3 r = reflect(-view, n);
+                half3 sky = _DisxZenith.a > 0.5 ? DisxSky(normalize(float3(r.x, max(r.y, 0.0), r.z)), sun.direction, sun.color)
+                    : lerp(_SkyColor.rgb * 1.08 + 0.04, _SkyColor.rgb * 0.78, saturate(r.y * 1.6));
                 float3 h = normalize(sun.direction + view);
                 half nh = saturate(dot(n, h));
                 half glint = pow(nh, 260) * 3.5 + pow(nh, 40) * 0.12;
@@ -86,6 +87,7 @@ Shader "DiscGolf/Water"
                     col = lerp(col, half3(0.92, 0.95, 0.95), foam * 0.7);
                 }
                 col = ApplyHaze(col, i.positionWS);
+                col = DisxTonemap(col, i.positionCS);
                 return half4(col, 1);
             }
             ENDHLSL

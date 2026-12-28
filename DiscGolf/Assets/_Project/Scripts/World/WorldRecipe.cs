@@ -47,6 +47,37 @@ namespace DiscGolf.World
         public Color Granite = new Color(0.62f, 0.60f, 0.55f);
         public Color Sandstone = new Color(0.72f, 0.40f, 0.22f);
 
+        [Header("Light and sky")]
+        [Tooltip("Height of the sun above the horizon, degrees: about 30 is late afternoon, 45 bright midday. Clamped 25 to 55.")]
+        public float SunElevation = 38f;
+        [Tooltip("Compass direction the sunlight comes from in course space, degrees (0 = from +z). Below 0: chosen at generation so most tees and fairways are in sun.")]
+        public float SunAzimuth = -1f;
+        [Tooltip("0 = white midday light, 1 = golden. Tim wants only a little gold. Clamped 0 to 0.6.")]
+        public float SunWarmth = 0.22f;
+        [Tooltip("Sunlight strength. Clamped 1 to 2.2.")]
+        public float SunIntensity = 1.65f;
+        [Tooltip("How much of the sky the clouds cover, 0 to 0.8.")]
+        public float CloudCover = 0.42f;
+        [Tooltip("Depth of the sky blue, 0 = pale, 1 = deep. Clamped 0 to 1.")]
+        public float SkyDepth = 0.6f;
+        [Tooltip("How much distant land fades into haze, 0 to 1.")]
+        public float Haze = 0.5f;
+        [Tooltip("Shafts of sunlight between the redwoods, in the slot canyon and through the rock window, 0 to 1.")]
+        public float SunRays = 0.6f;
+
+        /// <summary>The light settings held to their safe ranges.</summary>
+        public void ClampLight()
+        {
+            SunElevation = Mathf.Clamp(SunElevation, 25f, 55f);
+            if (SunAzimuth >= 0f) SunAzimuth = Mathf.Repeat(SunAzimuth, 360f);
+            SunWarmth = Mathf.Clamp(SunWarmth, 0f, 0.6f);
+            SunIntensity = Mathf.Clamp(SunIntensity, 1f, 2.2f);
+            CloudCover = Mathf.Clamp(CloudCover, 0f, 0.8f);
+            SkyDepth = Mathf.Clamp01(SkyDepth);
+            Haze = Mathf.Clamp01(Haze);
+            SunRays = Mathf.Clamp01(SunRays);
+        }
+
         [Header("Play area")]
         [Tooltip("Half-width of the flat lane kept clear for the holes, m.")]
         public float LaneHalfWidth = 30f;
@@ -79,6 +110,11 @@ namespace DiscGolf.World
             w.GrassB = Color.Lerp(new Color(0.45f, 0.58f, 0.20f), new Color(0.55f, 0.56f, 0.22f), F(0f, 1f));
             w.Granite = Color.Lerp(new Color(0.60f, 0.59f, 0.55f), new Color(0.68f, 0.62f, 0.54f), F(0f, 1f));
             w.Sandstone = Color.Lerp(new Color(0.70f, 0.36f, 0.20f), new Color(0.78f, 0.48f, 0.28f), F(0f, 1f));
+            // Drawn last so the earlier choices stay what they were for every seed.
+            w.SunElevation = F(32f, 44f);
+            w.SunWarmth = F(0.12f, 0.3f);
+            w.CloudCover = F(0.38f, 0.6f);
+            w.SkyDepth = F(0.5f, 0.75f);
             return w;
         }
     }

@@ -53,6 +53,8 @@ namespace DiscGolf.EditorTools
             string seeds = System.Environment.GetEnvironmentVariable("DISX_SEEDS") ?? System.Environment.GetEnvironmentVariable("DISX_SEED") ?? "1,5,9";
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             float oldShadow = urp != null ? urp.shadowDistance : 0f, oldScale = urp != null ? urp.renderScale : 1f;
+            int oldCascades = urp != null ? urp.shadowCascadeCount : 1, oldRes = urp != null ? urp.mainLightShadowmapResolution : 1024;
+            float oldSplit = urp != null ? urp.cascade2Split : 0.25f;
             DeviceQuality.Forced = tier;
             try
             {
@@ -69,7 +71,7 @@ namespace DiscGolf.EditorTools
             finally
             {
                 DeviceQuality.Forced = null;
-                if (urp != null) { urp.shadowDistance = oldShadow; urp.renderScale = oldScale; }
+                if (urp != null) { urp.shadowDistance = oldShadow; urp.renderScale = oldScale; urp.shadowCascadeCount = oldCascades; urp.mainLightShadowmapResolution = oldRes; urp.cascade2Split = oldSplit; }
                 Object.DestroyImmediate(camGo);
             }
         }
@@ -195,6 +197,9 @@ namespace DiscGolf.EditorTools
                 Shot("room-open", new Vector3(0.3f, 1.6f, -2.8f), new Vector3(5f, 0f, 0f));
                 portal.SetReveal(0f); portal.SetGlow(1f);
                 Shot("room-choose", new Vector3(0.3f, 1.6f, -2.8f), new Vector3(5f, 0f, 0f));
+                // Out of the way again, or the next seed's first views are taken inside the room.
+                portal.SetReveal(360f); portal.SetGlow(0f);
+                portal.gameObject.SetActive(false);
             }
         }
 

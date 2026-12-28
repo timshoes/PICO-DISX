@@ -38,6 +38,7 @@ Shader "DiscGolf/Landscape"
             TEXTURE2D_ARRAY(_Grain); SAMPLER(sampler_Grain);
             TEXTURE2D_ARRAY(_Bumps);
             float4x4 _DisxCourseFromWorld;
+            #define DISX_COURSE_DECLARED
             float4 _DisxWind;   // xz: the wind, world space (m/s); set by the game
             CBUFFER_START(UnityPerMaterial)
                 float4 _DetailTex_ST;
@@ -246,7 +247,8 @@ Shader "DiscGolf/Landscape"
                 half ndlRaw = dot(n, sun.direction);
                 // Foliage wraps the light (leaves scatter it), rock and ground take it straight.
                 half ndl = lerp(saturate(ndlRaw), saturate(ndlRaw * 0.6 + 0.4), foliage * 0.8);
-                half shadow = sun.shadowAttenuation;
+                half4 land = LandAt(p);
+                half shadow = SunReach(sun.shadowAttenuation, land);
                 half3 direct = sun.color * ndl * shadow;
                 // Sunlight through leaves when looking toward the sun.
                 float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
@@ -256,16 +258,15 @@ Shader "DiscGolf/Landscape"
                 // Sky light: more from above, less in hollows (baked occlusion in vertex alpha), and a
                 // warm bounce from the ground on faces turned down.
                 half ao = lerp(0.45, 1.0, i.color.a);
-                half3 sky = SampleSH(n) * ao * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5));
+                half3 sky = SampleSH(n) * ao * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5)) * SkyOpen(land);
                 half3 bounce = half3(0.30, 0.24, 0.17) * saturate(-n.y * 0.7 + 0.3) * 0.35 * ao;
                 half3 c = albedo * (direct + sky + bounce);
 
                 // A little grade: richer colour, gentle shoulder on the highlights.
                 half luma = dot(c, half3(0.299, 0.587, 0.114));
                 c = lerp(luma.xxx, c, 1.0);
-                c = c / (1.0 + c * 0.30) * 1.0;
-
                 c = ApplyHaze(c, i.positionWS);
+                c = DisxTonemap(c, i.positionCS);
                 return half4(c, 1);
             }
             ENDHLSL

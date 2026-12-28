@@ -22,6 +22,7 @@ Shader "DiscGolf/Foliage"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
             float4x4 _DisxCourseFromWorld;
+            #define DISX_COURSE_DECLARED
             float4 _DisxWind;
             CBUFFER_START(UnityPerMaterial)
                 float _Cutoff;
@@ -100,7 +101,8 @@ Shader "DiscGolf/Foliage"
                 float3 n = normalize(i.normalWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light sun = GetMainLight(shadowCoord);
-                half shadow = sun.shadowAttenuation;
+                half4 land = LandAtWorld(i.positionWS);
+                half shadow = SunReach(sun.shadowAttenuation, land);
                 // Leaves wrap the light; the inside of a crown (vertex alpha) is in its own shade.
                 half ndl = saturate(dot(n, sun.direction) * 0.55 + 0.45);
                 half inside = lerp(0.35, 1.0, i.color.a);
@@ -108,10 +110,10 @@ Shader "DiscGolf/Foliage"
                 float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
                 half through = pow(saturate(dot(-viewDir, sun.direction)), 3.0) * _Translucency * shadow * (0.4 + 0.6 * inside);
                 direct += sun.color * through * half3(0.85, 1.0, 0.45) * 0.6;
-                half3 sky = SampleSH(n) * lerp(0.5, 1.0, i.color.a);
+                half3 sky = SampleSH(n) * lerp(0.5, 1.0, i.color.a) * SkyOpen(land);
                 half3 c = albedo * (direct + sky);
-                c = c / (1.0 + c * 0.30);
                 c = ApplyHaze(c, i.positionWS);
+                c = DisxTonemap(c, i.positionCS);
                 return half4(c, a);
             }
             ENDHLSL

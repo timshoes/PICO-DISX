@@ -517,6 +517,7 @@ namespace DiscGolf.World
                 cap.radius = radii[m] * 0.9f; cap.height = 80f; cap.center = new Vector3(0f, 40f, 0f);
                 if (i % 4 == 0) TreeSpots.Add(go.transform.localPosition + Vector3.up * 55f);
             }
+            SunShafts(parent, h, 6, 8f, 36f, 52f);
         }
 
         void Creek(Transform parent, HoleRecipe h, System.Random rnd)
@@ -605,9 +606,34 @@ namespace DiscGolf.World
                     Vector2 m = Vector2.Lerp(h.Tee, h.Basket, along);
                     var q = Own(ShaftQuad(2.2f + (float)rnd.NextDouble() * 1.5f, 20f));
                     var go = AddMesh("Light Shaft", parent, q, LightShaftMaterial, false, false);
-                    go.transform.localPosition = new Vector3(m.x, -0.5f, m.y);
-                    go.transform.localRotation = Quaternion.Euler(0f, Mathf.Atan2(h.Direction.x, h.Direction.y) * Mathf.Rad2Deg + 90f, 18f);
+                    go.transform.localPosition = new Vector3(m.x, HeightAt(m.x, m.y) - 0.5f, m.y);
+                    // Slanting toward the sun, the way the light really falls into the slot.
+                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, ToSunCourse);
+                    go.GetComponent<MeshRenderer>().enabled = Recipe.SunRays > 0.05f;
                 }
+        }
+
+        /// <summary>
+        /// Shafts of sunlight slanting down between tall things (redwoods, rock), toward the sun. Only
+        /// where the ground is in sun; their number follows the recipe's SunRays. Own random numbers,
+        /// so adding them changes nothing else in the world.
+        /// </summary>
+        void SunShafts(Transform parent, HoleRecipe h, int most, float near, float far, float length)
+        {
+            if (LightShaftMaterial == null || Recipe.SunRays < 0.05f) return;
+            var rs = new System.Random(Recipe.Seed * 977 + h.Number * 31);
+            int n = Mathf.RoundToInt(most * Recipe.SunRays);
+            for (int i = 0, tries = 0; i < n && tries < n * 6; tries++)
+            {
+                if (!SpotBeside(h, rs, near, far, out var s)) continue;
+                Vector3 foot = new Vector3(s.x, HeightAt(s.x, s.y) - 0.3f, s.y);
+                if (SunThroughLand(foot + Vector3.up, ToSunCourse, 0f) < 0.5f) continue;
+                var q = Own(ShaftQuad(2.6f + (float)rs.NextDouble() * 2.4f, length * (0.8f + (float)rs.NextDouble() * 0.4f)));
+                var go = AddMesh("Light Shaft", parent, q, LightShaftMaterial, false, false);
+                go.transform.localPosition = foot;
+                go.transform.localRotation = Quaternion.FromToRotation(Vector3.up, ToSunCourse);
+                i++;
+            }
         }
 
         static Mesh ShaftQuad(float width, float height)

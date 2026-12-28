@@ -186,6 +186,8 @@ namespace DiscGolf.EditorTools
             RainbowMat = MakeMat("Rainbow", "DiscGolf/Rainbow");
             MistMat = MakeMat("Mist", "DiscGolf/Mist");
             LightShaftMat = MakeMat("LightShaft", "DiscGolf/LightShaft");
+            LightShaftMat.SetColor("_Color", new Color(1f, 0.94f, 0.82f));   // near-white sunlight, only a little warm
+            LightShaftMat.SetFloat("_Strength", 0.14f);
         }
 
         static Material MakeMat(string name, string shader)

@@ -102,6 +102,12 @@ namespace DiscGolf.World
                 urp.shadowDistance = ShadowDistance(tier);
                 urp.renderScale = RenderScale(tier);
                 urp.msaaSampleCount = 4;
+                // Crisp, steady shadows near the player: a second cascade and a finer map where the GPU
+                // has room (Quest 3, PICO 4, Space Pro). Two cascades on every tier: the pipeline asset has
+                // two, and the build keeps only the shader variants for the asset's own count.
+                urp.shadowCascadeCount = 2;
+                urp.cascade2Split = tier == Tier.Ultra ? 0.2f : 0.25f;
+                urp.mainLightShadowmapResolution = tier == Tier.Light ? 1024 : 2048;
             }
             if (!Application.isEditor) ApplyFoveation(tier);
         }

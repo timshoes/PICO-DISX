@@ -25,7 +25,7 @@ namespace DiscGolf.World
             if (Root != null) Shader.SetGlobalMatrix(s_CourseFromWorld, Root.worldToLocalMatrix);
         }
 
-        void LateUpdate() => PushCourseSpace();
+        void LateUpdate() { PushCourseSpace(); ApplySun(); }
 
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
@@ -99,7 +99,7 @@ namespace DiscGolf.World
             if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
         }
 
-        void OnDestroy() { foreach (var m in _owned) Kill(m); }
+        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); }
 
         // ------------------------------------------------------------------ the shape of the land
 
@@ -282,6 +282,7 @@ namespace DiscGolf.World
             Root = new GameObject("Generated World").transform;
             Root.SetParent(Parent != null ? Parent : transform, false);
             PushCourseSpace();
+            SetupSky();
 
             // Heights, a row of the grid at a time.
             _nx = Mathf.CeilToInt((MaxX - MinX) / CellSize); _nz = Mathf.CeilToInt((MaxZ - MinZ) / CellSize);
@@ -294,6 +295,7 @@ namespace DiscGolf.World
                 if (Time.realtimeSinceStartup - frameStart > budget) { yield return null; frameStart = Time.realtimeSinceStartup; }
             }
 
+            ChooseSun();
             var ground = new GameObject("Ground").transform;
             ground.SetParent(Root, false);
             int chunks = 0, total = Mathf.CeilToInt(_nx / (float)ChunkCells) * Mathf.CeilToInt(_nz / (float)ChunkCells);
@@ -306,6 +308,7 @@ namespace DiscGolf.World
                     yield return null;
                 }
 
+            yield return BakeLandMap();
             if (HasRiver) BuildWater();
             BuildHorizon();
             for (int a = 0; a < Recipe.Arches; a++)

@@ -54,6 +54,7 @@ Shader "DiscGolf/Waterfall"
                 Light sun = GetMainLight();
                 half3 c = _Color.rgb * (0.75 + 0.35 * sun.color.r) + streak * 0.25;
                 c = ApplyHaze(c, i.positionWS);
+                c = DisxTonemap(c, i.positionCS);
                 return half4(c, saturate((0.35 + streak * 0.65) * edge));
             }
             ENDHLSL
