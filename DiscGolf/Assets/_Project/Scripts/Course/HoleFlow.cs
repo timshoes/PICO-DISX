@@ -433,7 +433,7 @@ namespace DiscGolf.Course
         {
             if (Scoreboard == null) return;
             string line2 = Complete
-                ? $"{Strokes} strokes: {ScoreName(Strokes, Par)}\n<size=60>use Replay or Next hole</size>"
+                ? $"{Strokes} strokes: {ScoreName(Strokes, Par)}\n<size=60>Next hole or Replay (pointing? just pinch)</size>"
                 : $"Strokes {Strokes}   {DistanceToBasket:0} m to go";
             Scoreboard.text = $"{HoleName}  Par {Par}\n{line2}";
         }

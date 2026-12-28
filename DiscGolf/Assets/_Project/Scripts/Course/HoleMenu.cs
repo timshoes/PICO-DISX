@@ -63,7 +63,23 @@ namespace DiscGolf.Course
                     float dist = tMin * b.Root.TransformVector(d).magnitude;
                     if (hit && dist < bestT) { bestT = dist; best = b; bestMenu = m; }
                 }
-            if (best == null || Time.time <= bestMenu._cooldownUntil) return best != null;
+            if (best == null)
+            {
+                int shown = 0; foreach (var m in All) foreach (var b in m._buttons) if (b.Root.gameObject.activeInHierarchy) shown++;
+                if (shown > 0) Debug.Log($"[DISX] Pointer press missed {shown} buttons: ray from {ray.origin:F2} toward {ray.direction:F2}");
+                // A pointer that is not pointing at any button (the emulator always aims straight ahead):
+                // once a hole is done, a pinch anywhere goes on to the next one.
+                foreach (var m in All)
+                    if (m.Hole != null && m.Hole.Complete && m._completeShown && Time.time - m._completeAt > 1.5f)
+                    {
+                        Debug.Log("[DISX] Pinch after the hole: next hole");
+                        m._cooldownUntil = Time.time + 0.8f;
+                        m.Hole.NextHole();
+                        return true;
+                    }
+                return false;
+            }
+            if (Time.time <= bestMenu._cooldownUntil) return true;
             bestMenu._cooldownUntil = Time.time + 0.8f;
             best.FlashUntil = Time.time + 0.25f;
             Debug.Log($"[DISX] Button pointed and pressed: {best.Root.name}");
@@ -74,6 +90,7 @@ namespace DiscGolf.Course
         bool _completeShown;
         TextMesh _nextLabel, _palmNextLabel;
         float _cooldownUntil;
+        float _completeAt;
         static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
 
         void Start()
@@ -148,6 +165,7 @@ namespace DiscGolf.Course
                 _completePanel.SetPositionAndRotation(pos, Quaternion.LookRotation(pos - rig.HeadPosition, Vector3.up));
                 _completePanel.gameObject.SetActive(true);
                 _completeShown = true;
+                _completeAt = Time.time;
             }
             else if (!Hole.Complete && _completeShown)
             {

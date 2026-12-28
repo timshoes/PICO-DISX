@@ -122,6 +122,7 @@ namespace DiscGolf.Throwing
             if (_cycleDisc.WasPressedThisFrame() && Hub.Bag != null) Hub.Bag.CycleSelection();
 
             // A pinch or trigger while pointing at a card or hole button presses it, never throws.
+            if (!_pressed && _press.WasPressedThisFrame() && Hub.ThrowsLocked) Debug.Log($"[DISX] Press while throws locked ({Hub.LockReason})");
             if (!_pressed && _press.WasPressedThisFrame() && TryGetAimRay(out var menuRay) && DiscGolf.Course.HoleMenu.PressByRay(menuRay)) return;
 
             if (Hub.ThrowsLocked && !_pressed)
