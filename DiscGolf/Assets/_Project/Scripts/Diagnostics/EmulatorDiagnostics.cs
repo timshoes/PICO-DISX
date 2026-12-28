@@ -90,6 +90,8 @@ namespace DiscGolf.Diagnostics
         IEnumerator Start()
         {
             Debug.Log($"[DISX_DIAG] start: device '{SystemInfo.deviceModel}' os '{SystemInfo.operatingSystem}' report {ReportPath}");
+            // The test panel is for us, not for players or judges: hidden until the left stick (or H) is clicked.
+            if (Panel != null) Panel.gameObject.SetActive(false);
             StartCoroutine(MicTest());
             while (true)
             {

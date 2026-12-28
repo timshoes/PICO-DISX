@@ -53,6 +53,9 @@ namespace DiscGolf.Course
             _confirm = new InputAction("ConfirmDirection", InputActionType.Button);
             _confirm.AddBinding("<XRController>/triggerPressed");
             _confirm.AddBinding("<XRController>/primaryButton");
+            // Hand-interaction pinch (the PICO emulator's eye-hand mode, and system hand rays).
+            _confirm.AddBinding("<HandInteraction>{RightHand}/pinchTouched");
+            _confirm.AddBinding("<HandInteraction>{LeftHand}/pinchTouched");
             _confirm.AddBinding("<Keyboard>/space");
             _confirm.AddBinding("<Keyboard>/enter");
             _confirm.AddBinding("<Mouse>/leftButton");

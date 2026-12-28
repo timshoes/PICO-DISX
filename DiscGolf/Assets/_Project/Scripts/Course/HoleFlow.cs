@@ -401,7 +401,7 @@ namespace DiscGolf.Course
             if (_restart.WasPressedThisFrame()) Restart();
 
             // A disc that never settles (stuck in a tree, rolling forever) must not lock the game.
-            if (!Complete && !_sliding && _hub != null && _hub.ThrowsLocked && Time.time - _thrownAt > LostDiscSeconds)
+            if (!Complete && !_sliding && _hub != null && _hub.ThrowsLocked && _lastThrown != null && _lastThrown.IsLoose && Time.time - _thrownAt > LostDiscSeconds)
             {
                 Debug.Log("[DISX] Disc never settled; throwing again from here");
                 _hub.UnlockThrows();
