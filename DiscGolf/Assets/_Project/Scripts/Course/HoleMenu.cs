@@ -35,6 +35,7 @@ namespace DiscGolf.Course
         readonly List<Button> _buttons = new List<Button>();
         Transform _completePanel, _palmMenu;
         bool _completeShown;
+        TextMesh _nextLabel, _palmNextLabel;
         float _cooldownUntil;
         static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
 
@@ -43,13 +44,13 @@ namespace DiscGolf.Course
             _completePanel = new GameObject("Hole Complete Buttons").transform;
             _completePanel.SetParent(transform, false);
             AddButton(_completePanel, "Replay", new Vector3(-0.11f, 0f, 0f), new Vector3(0.18f, 0.08f, 0.03f), () => Hole.Restart());
-            AddButton(_completePanel, "Next hole", new Vector3(0.11f, 0f, 0f), new Vector3(0.18f, 0.08f, 0.03f), () => Hole.NextHole());
+            _nextLabel = AddButton(_completePanel, "Next hole", new Vector3(0.11f, 0f, 0f), new Vector3(0.18f, 0.08f, 0.03f), () => Hole.NextHole());
             _completePanel.gameObject.SetActive(false);
 
             _palmMenu = new GameObject("Left Palm Menu").transform;
             _palmMenu.SetParent(transform, false);
             AddButton(_palmMenu, "Replay", new Vector3(0f, 0.045f, 0f), new Vector3(0.11f, 0.04f, 0.02f), () => Hole.Restart());
-            AddButton(_palmMenu, "Next hole", new Vector3(0f, -0.005f, 0f), new Vector3(0.11f, 0.04f, 0.02f), () => Hole.NextHole());
+            _palmNextLabel = AddButton(_palmMenu, "Next hole", new Vector3(0f, -0.005f, 0f), new Vector3(0.11f, 0.04f, 0.02f), () => Hole.NextHole());
             _palmMenu.gameObject.SetActive(false);
         }
 
@@ -98,6 +99,9 @@ namespace DiscGolf.Course
             var rig = XRRig.Instance;
             if (rig == null || Hole == null) return;
             var s = Subsystem();
+            string next = Hole.RoundComplete ? "New round" : "Next hole";
+            if (_nextLabel != null && _nextLabel.text != next) _nextLabel.text = next;
+            if (_palmNextLabel != null && _palmNextLabel.text != next) _palmNextLabel.text = next;
 
             // Complete panel: placed once in front of you when the hole ends.
             if (Hole.Complete && !_completeShown)

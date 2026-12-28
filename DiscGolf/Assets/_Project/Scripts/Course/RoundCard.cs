@@ -234,15 +234,36 @@ namespace DiscGolf.Course
             foreach (var kv in Hole.Card) { total += kv.Value.strokes; totalPar += kv.Value.par; redos += kv.Value.redos; }
             string round = Hole.Card.Count == 0 ? "Round: even" : $"Round: {Diff(total - totalPar)} ({total} on par {totalPar}, {Hole.Card.Count} holes)";
 
-            _title.text = $"<b>{Hole.HoleName}</b>   Par {Hole.Par}";
+            string of = Hole.HolesInRound > 0 ? $" of {Hole.HolesInRound}" : "";
+            string area = string.IsNullOrEmpty(Hole.Area) ? "" : $"  <size=44><color=#cfe3c4>{Hole.Area}</color></size>";
+            _title.text = $"<b>{Hole.HoleName}{of}</b>   Par {Hole.Par}{area}";
             string state = Hole.Complete ? $"<b>{HoleFlow.ScoreName(Hole.Strokes, Hole.Par)}</b> in {Hole.Strokes}" : $"Throw {Hole.Strokes + 1}";
+            if (Hole.RoundComplete) state = $"<b>Round done: {total} ({Diff(total - totalPar)})</b>";
             _body.text = $"{state}\nTo basket  <b>{Hole.DistanceToBasket:0} m</b>\n{round}";
 
-            var sb = new System.Text.StringBuilder("Throws");
+            var sb = new System.Text.StringBuilder(Hole.RoundComplete ? "Scorecard" : "Throws");
+            if (Hole.RoundComplete)
+            {
+                int n = 0;
+                foreach (var kv in Hole.Card)
+                {
+                    sb.Append(n % 3 == 0 ? "\n" : "   ");
+                    int d = kv.Value.strokes - kv.Value.par;
+                    string col = d < 0 ? "#9fe39a" : d == 0 ? "#ffffff" : "#ffb08a";
+                    sb.Append($"{kv.Key}<color={col}>:{kv.Value.strokes}</color>");
+                    n++;
+                }
+                sb.Append($"\n<color=#bbbbbb>par {totalPar}</color>");
+                _shots.text = sb.ToString();
+                sb.Clear().Append("");
+            }
+            else
+            {
             if (Hole.ShotDistances.Count == 0) sb.Append("\n<color=#bbbbbb>none yet</color>");
             for (int i = 0; i < Hole.ShotDistances.Count; i++) sb.Append($"\n{i + 1}.  {Hole.ShotDistances[i]:0} m");
             if (Hole.Redos > 0) sb.Append($"\n<color=#ffd27a>Redo x{Hole.Redos} (free)</color>");
             _shots.text = sb.ToString();
+            }
 
             Vector3 wind = DiscFlight.Wind;
             float ws = wind.magnitude;
