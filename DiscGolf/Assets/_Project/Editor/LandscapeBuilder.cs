@@ -156,7 +156,7 @@ namespace DiscGolf.EditorTools
 
             LandscapeMat = MakeMat("Landscape", "DiscGolf/Landscape");
             LandscapeMat.SetTexture("_DetailTex", Noise);
-            foreach (var hm in new[] { LandscapeMat }) { hm.SetColor("_HazeColor", new Color(0.70f, 0.80f, 0.92f, 0.6f)); hm.SetFloat("_HazeDistance", 2200f); }
+            foreach (var hm in new[] { LandscapeMat }) { hm.SetColor("_HazeColor", new Color(0.70f, 0.80f, 0.92f, 0.72f)); hm.SetFloat("_HazeDistance", 1100f); }
             WaterMat = MakeMat("Water", "DiscGolf/Water");
             WaterMat.SetTexture("_RippleTex", Noise);
             WaterMat.SetColor("_HazeColor", new Color(0.70f, 0.80f, 0.92f, 0.6f));

@@ -45,6 +45,7 @@ Shader "DiscGolf/Landscape"
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 half4 color : COLOR;
+                float2 uv : TEXCOORD0;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
             struct Varyings
@@ -53,6 +54,7 @@ Shader "DiscGolf/Landscape"
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS : TEXCOORD1;
                 float3 positionOS : TEXCOORD2;
+                float flags : TEXCOORD3;
                 half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -67,30 +69,79 @@ Shader "DiscGolf/Landscape"
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
                 o.positionOS = v.positionOS.xyz;
                 o.color = v.color;
+                o.flags = v.uv.x;
                 return o;
             }
+
+            // Cheap value noise in course space, for variation larger than the detail texture.
+            half Patch(float2 p) { return SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p).r; }
 
             half4 frag(Varyings i) : SV_Target
             {
                 float3 n = normalize(i.normalWS);
-                // Detail: two scales of noise in the course's own space, so it doesn't swim when the
-                // course moves. Steep faces sample the side plane.
+                float3 p = i.positionOS;
+                half3 base = i.color.rgb;
+                // What is this surface? Read from its baked colour: foliage is green-led, sandstone
+                // red-led. Everything else (granite, dirt, wood) gets the plain treatment.
+                half foliage = saturate((base.g - max(base.r, base.b) * 1.08) * 9.0);
+                // uv.x = 1 marks surfaces that are red but not layered rock (sequoia bark, wood).
+                half sand = saturate((base.r - base.g * 1.2) * 7.0) * saturate((base.r - base.b * 1.5) * 7.0) * (1.0 - saturate(i.flags));
                 float steep = saturate((0.75 - n.y) * 3.0);
-                float2 uvTop = i.positionOS.xz * _DetailScale;
-                float2 uvSide = float2(i.positionOS.x + i.positionOS.z, i.positionOS.y) * _DetailScale * 0.5;
-                half d1 = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, lerp(uvTop, uvSide, steep)).r;
-                half d2 = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, lerp(uvTop, uvSide, steep) * 0.13).r;
+
+                // Detail: two scales of noise in the course's own space (no swimming when the course
+                // moves). Steep faces sample the side plane.
+                float2 uvTop = p.xz * _DetailScale;
+                float2 uvSide = float2(p.x + p.z, p.y) * _DetailScale * 0.5;
+                float2 uv = lerp(uvTop, uvSide, steep);
+                half d1 = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, uv).r;
+                half d2 = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, uv * 0.13).r;
                 half detail = (d1 * 0.6 + d2 * 0.4) * 2.0 - 1.0;
-                half3 albedo = i.color.rgb * (1.0 + detail * _DetailStrength);
+
+                // Big soft patches (tens of metres) so a meadow or a forest is never one flat colour:
+                // drier yellow-green, lusher blue-green, sun-bleached rock.
+                half big = Patch(p.xz * 0.006) * 2.0 - 1.0;
+                half3 albedo = base;
+                albedo *= 1.0 + big * 0.10;
+                albedo.r += big * 0.035 * (foliage + 0.3);
+                albedo.b -= big * 0.02 * foliage;
+
+                // Sandstone: horizontal strata, warped so they wander like the real thing, plus a
+                // darker desert-varnish streak running down the steep faces.
+                float warp = (d2 * 2.0 - 1.0) * 1.6 + big * 2.5;
+                half strata = sin(p.y * 2.6 + warp) * 0.5 + 0.5;
+                half fine = sin(p.y * 9.0 + warp * 2.0) * 0.5 + 0.5;
+                half3 banded = albedo * lerp(0.80, 1.16, strata) * lerp(0.94, 1.04, fine);
+                banded = lerp(banded, banded * half3(1.08, 0.95, 0.86), strata * 0.5);
+                half varnish = saturate((Patch(float2((p.x + p.z) * 0.08, p.y * 0.012)) - 0.45) * 3.0) * steep;
+                banded *= 1.0 - varnish * 0.32;
+                albedo = lerp(albedo, banded, sand);
+
+                albedo *= 1.0 + detail * _DetailStrength * lerp(1.0, 1.35, sand);
 
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light sun = GetMainLight(shadowCoord);
-                half ndl = saturate(dot(n, sun.direction));
-                half3 direct = sun.color * ndl * sun.shadowAttenuation;
-                half3 sky = SampleSH(n);
-                // A little extra darkening in hollows (baked in vertex alpha as occlusion).
-                half ao = lerp(0.55, 1.0, i.color.a);
-                half3 c = albedo * (direct + sky * ao);
+                half ndlRaw = dot(n, sun.direction);
+                // Foliage wraps the light (leaves scatter it), rock and ground take it straight.
+                half ndl = lerp(saturate(ndlRaw), saturate(ndlRaw * 0.6 + 0.4), foliage * 0.8);
+                half shadow = sun.shadowAttenuation;
+                half3 direct = sun.color * ndl * shadow;
+                // Sunlight through leaves when looking toward the sun.
+                float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
+                half through = pow(saturate(dot(-viewDir, sun.direction)), 4.0) * foliage * 0.45 * shadow;
+                direct += sun.color * through * half3(0.9, 1.0, 0.45);
+
+                // Sky light: more from above, less in hollows (baked occlusion in vertex alpha), and a
+                // warm bounce from the ground on faces turned down.
+                half ao = lerp(0.45, 1.0, i.color.a);
+                half3 sky = SampleSH(n) * ao * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5));
+                half3 bounce = half3(0.30, 0.24, 0.17) * saturate(-n.y * 0.7 + 0.3) * 0.35 * ao;
+                half3 c = albedo * (direct + sky + bounce);
+
+                // A little grade: richer colour, gentle shoulder on the highlights.
+                half luma = dot(c, half3(0.299, 0.587, 0.114));
+                c = lerp(luma.xxx, c, 1.08);
+                c = c / (1.0 + c * 0.30) * 1.0;
+
                 c = ApplyHaze(c, i.positionWS);
                 return half4(c, 1);
             }

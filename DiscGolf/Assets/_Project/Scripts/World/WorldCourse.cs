@@ -27,6 +27,15 @@ namespace DiscGolf.World
         {
             if (Course == null || Course.Holes.Count == 0) Course = CourseRecipe.Nine(Recipe.Seed);
             Course.Layout(Recipe, Recipe.Seed);
+            // Side features (the pool's rock, the falls knoll) go on the side away from the river.
+            if (HasRiver)
+                foreach (var h in Course.Holes)
+                {
+                    if (h.Area != Area.Pool && h.Area != Area.Falls) continue;
+                    Vector2 at = h.Area == Area.Pool ? Vector2.Lerp(h.Tee, h.Basket, 0.64f) : h.Basket;
+                    float SideClear(float side) { Vector2 q = at + Side(h) * (side * 22f); return Mathf.Abs(q.x - RiverX(q.y)); }
+                    if (SideClear(-h.FeatureSide) > SideClear(h.FeatureSide) + 4f) h.FeatureSide = -h.FeatureSide;
+                }
             Debug.Log("[DISX] Course: " + Course.Describe());
         }
 
@@ -104,7 +113,7 @@ namespace DiscGolf.World
                         h = Mathf.Min(h, Mathf.Lerp(-2.4f, h, Smooth(PoolRadius * 0.55f, PoolRadius * 1.3f, d)));
                         // The rock the fall pours from, beside the pool.
                         Vector2 k = PoolCentre(hole) + Side(hole) * (hole.FeatureSide * (PoolRadius + 5f));
-                        h += 7f * (1f - Smooth(3f, 10f, Vector2.Distance(p, k))) * riverClear;
+                        h += 2.5f * (1f - Smooth(3f, 10f, Vector2.Distance(p, k))) * riverClear;
                         break;
                     }
                     case Area.Falls:
@@ -173,6 +182,24 @@ namespace DiscGolf.World
                 }
             }
             c = Color.Lerp(c, tint, w * (1f - Smooth(0.25f, 0.45f, slope)));
+            // The rock the pool's fall pours from and the stepped falls knoll are granite with moss
+            // on the ledges, not grassy hills.
+            {
+                Vector2 p2 = new Vector2(x, z);
+                float rockW = 0f;
+                if (hole.Area == Area.Pool)
+                    rockW = 1f - Smooth(6f, 11f, Vector2.Distance(p2, PoolCentre(hole) + Side(hole) * (hole.FeatureSide * (PoolRadius + 5f))));
+                else if (hole.Area == Area.Falls)
+                    rockW = 1f - Smooth(12f, 17f, Vector2.Distance(p2, FallsKnoll(hole)));
+                if (rockW > 0f)
+                {
+                    float mv = Fbm(x * 0.3f, z * 0.3f + 9f, 2);
+                    Color stone = Color.Lerp(Recipe.Granite * 0.78f, Recipe.Granite * 1.02f, mv);
+                    Color moss = Color.Lerp(new Color(0.20f, 0.34f, 0.12f), new Color(0.32f, 0.44f, 0.16f), mv);
+                    Color rock = Color.Lerp(stone, moss, Smooth(0.25f, 0.1f, slope) * 0.75f * Smooth(0.45f, 0.6f, mv));
+                    c = Color.Lerp(c, rock, rockW);
+                }
+            }
             // The fairway itself: shorter, lighter grass (or packed sand in the desert and canyons).
             float fairway = FairwayWeight(x, z);
             bool sandy = hole.Area == Area.RedRock || hole.Area == Area.SlotCanyon || hole.Area == Area.DesertRiver;
@@ -327,6 +354,7 @@ namespace DiscGolf.World
                 yield return null;
             }
             BuildPaths(parent);
+            yield return BuildGrass(parent);
         }
 
         Vector3 Ground(Vector2 p, float sink = 0f) => new Vector3(p.x, HeightAt(p.x, p.y) - sink, p.y);
@@ -373,9 +401,13 @@ namespace DiscGolf.World
             Water(parent, "Turquoise Pool", c, PoolRadius * 1.15f, -0.55f, true);
             // The fall: off the rock beside the pool, a sheet down its face into the water.
             Vector2 k = c + Side(h) * (h.FeatureSide * (PoolRadius + 5f));
-            var from = Ground(k) + Vector3.up * 0.5f;
-            var to = new Vector3(Vector2.Lerp(k, c, 0.62f).x, -0.5f, Vector2.Lerp(k, c, 0.62f).y);
+            var lip = Vector2.MoveTowards(k, c, 4.2f);
+            var from = Ground(lip) + Vector3.up * 4.4f;
+            var to = new Vector3(Vector2.Lerp(k, c, 0.55f).x, -0.5f, Vector2.Lerp(k, c, 0.55f).y);
             LocalFall(parent, from, to, 3.6f, h.Number);
+            // The rock itself: a big weathered granite block the fall spills over.
+            var block = Recipe.Granite * 0.86f + new Color(0.01f, 0.04f, 0.01f);
+            Place("Fall Rock", parent, Own(Shapes.Boulder(rnd.Next(), block)), Ground(k, 0.6f), (float)rnd.NextDouble() * 360f, new Vector3(11f, 13f, 10f), true);
             // Mossy rocks around the rim.
             var mossy = Recipe.Granite * 0.75f + new Color(0.02f, 0.10f, 0.02f);
             for (int i = 0; i < 9; i++)
@@ -542,6 +574,14 @@ namespace DiscGolf.World
                 prev = next;
             }
             var mossy = Recipe.Granite * 0.8f + new Color(0.01f, 0.08f, 0.02f);
+            // Big blocks framing the falls on the knoll.
+            Vector2 across = new Vector2(dirToPool.y, -dirToPool.x);
+            for (int i = -1; i <= 1; i += 2)
+            {
+                Vector2 s = knoll + across * (i * 7.5f) + dirToPool * 1.5f;
+                float sz = 6f + (float)rnd.NextDouble() * 3f;
+                Place("Falls Block", parent, Own(Shapes.Boulder(rnd.Next(), Recipe.Granite * 0.84f)), Ground(s, sz * 0.25f), (float)rnd.NextDouble() * 360f, new Vector3(sz * 1.3f, sz, sz * 1.1f), true);
+            }
             for (int i = 0; i < 10; i++)
             {
                 float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
@@ -656,7 +696,7 @@ namespace DiscGolf.World
             go.transform.localScale = new Vector3(1.8f, 0.2f, 3.6f);
             var mesh = Own(Object.Instantiate(go.GetComponent<MeshFilter>().sharedMesh));
             var cols = new Color[mesh.vertexCount];
-            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.62f, 0.60f, 0.56f, 0.9f);
+            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.47f, 0.45f, 0.41f, 0.9f);
             mesh.colors = cols;
             go.GetComponent<MeshFilter>().sharedMesh = mesh;
             go.GetComponent<MeshRenderer>().sharedMaterial = LandscapeMaterial;

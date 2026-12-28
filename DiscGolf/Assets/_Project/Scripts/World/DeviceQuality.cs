@@ -34,6 +34,7 @@ namespace DiscGolf.World
             {
                 world.CellSize = tier == Tier.Full ? 4f : 6f;
                 world.MaxPines = tier == Tier.Full ? 900 : 480;
+                world.MaxGrassClumps = tier == Tier.Full ? 12000 : 6500;
             }
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {

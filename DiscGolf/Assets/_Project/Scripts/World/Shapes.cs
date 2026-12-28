@@ -15,18 +15,21 @@ namespace DiscGolf.World
             float height = 8.5f + R() * 4f;
             Color bark = new Color(0.33f, 0.22f, 0.14f, 0.6f);
             Cone(verts, cols, tris, 0f, 0.32f + R() * 0.08f, 0.14f, height * 0.4f, 7, bark, bark, 0f, rnd);
-            int tiers = 5 + rnd.Next(3);
-            float hue = R() * 0.06f;
+            // Many shallow, ragged tiers read as branches rather than stacked cones; a narrow,
+            // slightly blue-green crown like the conifers of the Sierra.
+            int tiers = 8 + rnd.Next(4);
+            float hue = R() * 0.05f, blue = R() * 0.04f;
+            float widest = 2.1f + R() * 0.7f;
             for (int t = 0; t < tiers; t++)
             {
                 float f = t / (float)(tiers - 1);
-                float baseY = Mathf.Lerp(height * 0.2f, height - 2.2f, f);
-                float r = Mathf.Lerp(2.6f, 0.8f, f) * (0.85f + 0.3f * R());
-                float h = Mathf.Lerp(3.0f, 2.4f, f);
-                float g = R() * 0.05f;
-                Color low = new Color(0.07f + g + hue * 0.5f, 0.22f + g + hue, 0.10f, 0.4f);
-                Color high = new Color(0.15f + g + hue * 0.5f, 0.36f + g + hue, 0.16f, 1f);
-                Cone(verts, cols, tris, baseY, r, 0.06f, h, 10, low, high, 0.35f, rnd);
+                float baseY = Mathf.Lerp(height * 0.22f, height - 1.6f, f);
+                float r = Mathf.Lerp(widest, 0.45f, Mathf.Pow(f, 0.9f)) * (0.8f + 0.4f * R());
+                float h = Mathf.Lerp(2.3f, 1.6f, f);
+                float g = R() * 0.04f;
+                Color low = new Color(0.05f + g + hue * 0.4f, 0.15f + g + hue, 0.08f + blue, 0.35f);
+                Color high = new Color(0.12f + g + hue * 0.5f, 0.29f + g + hue, 0.14f + blue, 1f);
+                Cone(verts, cols, tris, baseY, r, 0.05f, h, 13, low, high, 0.7f, rnd);
             }
             var mesh = new Mesh { name = "Pine " + seed };
             mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
@@ -164,7 +167,7 @@ namespace DiscGolf.World
                 Blob(v, c, t, centre, new Vector3(reach, reach * 0.55f, reach), rnd,
                      new Color(0.10f, 0.24f, 0.10f, 0.45f), new Color(0.22f, 0.40f, 0.16f, 1f));
             }
-            return Finish("Sequoia " + seed, v, c, t, 0.4f);
+            return NoStrata(Finish("Sequoia " + seed, v, c, t, 0.4f));
         }
 
         /// <summary>A saguaro cactus: a ribbed green column with two or three upturned arms.</summary>
@@ -256,7 +259,7 @@ namespace DiscGolf.World
                     }
                 }
             }
-            return Finish("Footbridge", v, c, t, 0f);
+            return NoStrata(Finish("Footbridge", v, c, t, 0f));
         }
 
         static void Box(List<Vector3> v, List<Color> c, List<int> t, Vector3 centre, Vector3 size, Color col)
@@ -333,6 +336,15 @@ namespace DiscGolf.World
             }
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        /// <summary>Marks a mesh as not layered rock (uv.x = 1), so the shader draws no strata on it.</summary>
+        public static Mesh NoStrata(Mesh m)
+        {
+            var uv = new Vector2[m.vertexCount];
+            for (int i = 0; i < uv.Length; i++) uv[i] = new Vector2(1f, 0f);
+            m.uv = uv;
+            return m;
         }
 
         static Mesh s_Sphere;

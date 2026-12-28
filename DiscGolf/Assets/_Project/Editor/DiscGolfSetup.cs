@@ -196,15 +196,15 @@ namespace DiscGolf.EditorTools
             // Light and environment
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.15f;
-            sun.color = new Color(1f, 0.96f, 0.88f);
+            sun.intensity = 1.4f;
+            sun.color = new Color(1f, 0.93f, 0.82f);
             sun.shadows = LightShadows.Soft;
             sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
             RenderSettings.sun = sun;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.72f, 0.85f);
-            RenderSettings.ambientEquatorColor = new Color(0.55f, 0.6f, 0.55f);
-            RenderSettings.ambientGroundColor = new Color(0.28f, 0.32f, 0.22f);
+            RenderSettings.ambientSkyColor = new Color(0.44f, 0.54f, 0.68f);
+            RenderSettings.ambientEquatorColor = new Color(0.40f, 0.43f, 0.40f);
+            RenderSettings.ambientGroundColor = new Color(0.22f, 0.21f, 0.16f);
             RenderSettings.skybox = mats["Sky"];
 
             // XR rig
@@ -313,6 +313,8 @@ namespace DiscGolf.EditorTools
             var hole = holeGo.AddComponent<HoleFlow>();
             hole.CourseRoot = course;
             hole.Tee = course.Find("Tee Pad");
+            // The generated course lays its own pad at every tee; this one stays as the marker only.
+            if (hole.Tee != null && hole.Tee.TryGetComponent<Renderer>(out var teeR)) teeR.enabled = false;
             hole.Basket = basket;
             hole.Island = island.transform;
             hole.Catch = basket.GetComponent<BasketCatch>();

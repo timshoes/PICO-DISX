@@ -425,7 +425,7 @@ namespace DiscGolf.World
                 {
                     float u = i / (float)cols;
                     float a = centre + (u - 0.5f) * width;
-                    float profile = Mathf.Pow(Mathf.Sin(u * Mathf.PI), 0.7f);
+                    float profile = Mathf.Pow(Mathf.Max(0f, Mathf.Sin(u * Mathf.PI)), 0.7f);
                     float n = Fbm(a * 9f + g * 7f, 2.5f, 4);
                     float top = FarGroundY + height * profile * (0.55f + 0.9f * n);
                     Vector3 dir = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
