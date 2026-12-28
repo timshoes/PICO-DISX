@@ -26,6 +26,8 @@ namespace DiscGolf.Throwing
         [Header("Feel")]
         [Tooltip("Degrees of drag (down and/or sideways) for full power.")]
         public float FullPowerDragDegrees = 18f;
+        [Tooltip("A press released within this time with no drag throws to where you point.")]
+        public float TapSeconds = 1.0f;
         [Tooltip("Degrees of sideways drag for full hyzer or anhyzer.")]
         public float FullCurveDragDegrees = 15f;
         public float MaxHyzerDegrees = 35f;
@@ -170,8 +172,18 @@ namespace DiscGolf.Throwing
                 if (!PressHeld)
                 {
                     _pressed = false;
-                    if (Power > 0.05f) Throw();
-                    else Hint = "No throw: drag further before letting go";
+                    if (Time.time - _pressTime < TapSeconds && Power < 0.2f)
+                    {
+                        // A quick pinch or click with no drag: throw to where you point, with the
+                        // power that distance needs. The forgiving way to play with a pointer
+                        // (the PICO emulator, a hand ray), where a drag is hard to judge.
+                        Power = PowerFor(Vector3.ProjectOnPlane(_lockedAim - ReleasePoint, Vector3.up).magnitude);
+                        Curve = 0f;
+                        Debug.Log($"[DISX] Caddie tap throw: {Power:0.00} power to the aimed spot");
+                        Throw();
+                    }
+                    else if (Power > 0.05f) Throw();
+                    else Hint = "No throw: drag further before letting go, or tap to throw to where you point";
                 }
             }
 
@@ -235,6 +247,16 @@ namespace DiscGolf.Throwing
         Vector3 ReleasePoint =>
             Rig.HeadPosition + Rig.BodyForward * 0.35f + Vector3.down * 0.35f +
             Rig.BodyRight * (RightHanded ? 0.15f : -0.15f);
+
+        /// <summary>Caddie power that carries a throw about <paramref name="dist"/> metres (from the round sim fit).</summary>
+        float PowerFor(float dist)
+        {
+            float toBasket = Hub.AimTarget != null ? Vector3.ProjectOnPlane(Hub.AimTarget.position - ReleasePoint, Vector3.up).magnitude : dist;
+            if (toBasket < AutoPuttDistance)
+                return Mathf.Clamp01((Mathf.Lerp(4.2f, 9.5f, dist / 9f) - 3f) / 12f);
+            float speed = Mathf.Clamp(6f + dist * 0.30f, MinSpeed, MaxSpeed);
+            return Mathf.Pow(Mathf.Clamp01((speed - MinSpeed) / (MaxSpeed - MinSpeed)), 1f / 0.8f);
+        }
 
         void Throw()
         {

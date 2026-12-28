@@ -234,12 +234,12 @@ namespace DiscGolf.Course
             foreach (var kv in Hole.Card) { total += kv.Value.strokes; totalPar += kv.Value.par; redos += kv.Value.redos; }
             string round = Hole.Card.Count == 0 ? "Round: even" : $"Round: {Diff(total - totalPar)} ({total} on par {totalPar}, {Hole.Card.Count} holes)";
 
-            string of = Hole.HolesInRound > 0 ? $" of {Hole.HolesInRound}" : "";
-            string area = string.IsNullOrEmpty(Hole.Area) ? "" : $"  <size=44><color=#cfe3c4>{Hole.Area}</color></size>";
-            _title.text = $"<b>{Hole.HoleName}{of}</b>   Par {Hole.Par}{area}";
+            string of = Hole.HolesInRound > 0 ? $"/{Hole.HolesInRound}" : "";
+            _title.text = $"<b>{Hole.HoleName}{of}</b>  Par {Hole.Par}";
+            string area = string.IsNullOrEmpty(Hole.Area) ? "" : $"<color=#cfe3c4>{Hole.Area}</color>\n";
             string state = Hole.Complete ? $"<b>{HoleFlow.ScoreName(Hole.Strokes, Hole.Par)}</b> in {Hole.Strokes}" : $"Throw {Hole.Strokes + 1}";
             if (Hole.RoundComplete) state = $"<b>Round done: {total} ({Diff(total - totalPar)})</b>";
-            _body.text = $"{state}\nTo basket  <b>{Hole.DistanceToBasket:0} m</b>\n{round}";
+            _body.text = $"{area}{state}\nTo basket  <b>{Hole.DistanceToBasket:0} m</b>\n{round}";
 
             var sb = new System.Text.StringBuilder(Hole.RoundComplete ? "Scorecard" : "Throws");
             if (Hole.RoundComplete)
