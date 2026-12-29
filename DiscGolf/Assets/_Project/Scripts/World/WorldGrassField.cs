@@ -123,7 +123,7 @@ namespace DiscGolf.World
             var none = new Color32(0, 0, 0, 0);
             var hole = Course.Nearest(x, z, out float dist, out _);
             if (hole == null || dist > 48f) return none;
-            if (hole.Area == Area.RedRock || hole.Area == Area.SlotCanyon || hole.Area == Area.DesertRiver) return none;
+            // (No area test: the grass follows the ground colour, so it thins out as meadow blends into sand.)
             if (InWater(x, z) || InWater(x + 1.2f, z) || InWater(x - 1.2f, z) || InWater(x, z + 1.2f) || InWater(x, z - 1.2f)) return none;
             float y = HeightAt(x, z);
             float sx = HeightAt(x + 0.75f, z) - HeightAt(x - 0.75f, z), sz = HeightAt(x, z + 0.75f) - HeightAt(x, z - 0.75f);

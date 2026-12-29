@@ -186,6 +186,25 @@ namespace DiscGolf.World
             var hole = AreaAt(x, z, out float w, out float dist);
             if (hole == null || w <= 0.001f) return c;
             float v = Fbm(x * 0.05f + 3f, z * 0.05f, 2);
+            // Areas flow into one another: every hole near enough adds its own ground, weighted by
+            // how near it is, so meadow turns to red sand and sand to forest floor over tens of metres
+            // instead of switching at the line halfway between two holes.
+            Color sum = new Color(0f, 0f, 0f, 0f); float wsum = 0f;
+            foreach (var other in Course.Holes)
+            {
+                float d = CourseRecipe.DistanceToFairway(other, x, z, out _);
+                float wi = 1f - Smooth(0f, 40f, d - dist);
+                if (wi <= 0.001f) continue;
+                wi *= wi;
+                sum += AreaTint(other, c, x, z, d, v) * wi; wsum += wi;
+            }
+            Color tint = wsum > 0f ? sum / wsum : c;
+            c = Color.Lerp(c, tint, w * (1f - Smooth(0.25f, 0.45f, slope)));
+            return AreaGroundRest(hole, c, tint, x, z, slope);
+        }
+
+        Color AreaTint(HoleRecipe hole, Color c, float x, float z, float dist, float v)
+        {
             Color tint = c;
             switch (hole.Area)
             {
@@ -212,7 +231,11 @@ namespace DiscGolf.World
                     tint = Color.Lerp(c, flower, f * 0.55f); break;
                 }
             }
-            c = Color.Lerp(c, tint, w * (1f - Smooth(0.25f, 0.45f, slope)));
+            return tint;
+        }
+
+        Color AreaGroundRest(HoleRecipe hole, Color c, Color tint, float x, float z, float slope)
+        {
             // The rock the pool's fall pours from and the stepped falls knoll are granite with moss
             // on the ledges, not grassy hills.
             {
@@ -236,6 +259,17 @@ namespace DiscGolf.World
             bool sandy = hole.Area == Area.RedRock || hole.Area == Area.SlotCanyon || hole.Area == Area.DesertRiver;
             Color mown = sandy ? Color.Lerp(tint, new Color(0.82f, 0.62f, 0.42f), 0.35f) : Color.Lerp(Recipe.GrassB, new Color(0.38f, 0.55f, 0.21f), 0.5f);
             c = Color.Lerp(c, mown, Smooth(0.55f, 0.9f, fairway) * 0.55f);
+            // Worn ground round each tee pad: the grass trodden thin and the soil showing, patchy.
+            foreach (var th in Course.Holes)
+            {
+                Vector2 rel = new Vector2(x, z) - (th.Tee - th.Direction * 0.6f);
+                float al = Mathf.Abs(Vector2.Dot(rel, th.Direction)) - 2.1f, ac = Mathf.Abs(rel.x * th.Direction.y - rel.y * th.Direction.x) - 1.2f;
+                float pd = new Vector2(Mathf.Max(al, 0f), Mathf.Max(ac, 0f)).magnitude;
+                if (pd > 6f) continue;
+                float worn = (1f - Smooth(0.6f, 3.5f + 2f * Fbm(x * 0.12f, z * 0.12f, 2), pd)) * (0.55f + 0.45f * Fbm(x * 0.15f + 5f, z * 0.15f, 2));
+                Color soil = Color.Lerp(new Color(0.46f, 0.39f, 0.29f), tint, 0.25f);
+                c = Color.Lerp(c, soil, worn * 0.7f);
+            }
             return c;
         }
 
