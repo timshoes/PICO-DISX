@@ -156,10 +156,17 @@ namespace DiscGolf.EditorTools
                         if (basketT != null) { basketT.localPosition = new Vector3(h1.Basket.x, Ground(h1.Basket), h1.Basket.y); bw = basketT.position; }
                         Vector2 from = h1.Basket - h1.Direction * 25f;
                         var ceye = new Vector3(from.x, Ground(from) + 1.65f, from.y);
-                        cel.StageForPicture(bw, h1.Par - 1, h1.Par, ceye, 1.2f);
-                        Shot("celebration-birdie", ceye, new Vector3(-12f, Yaw(h1.Direction), 0f));
-                        cel.StageForPicture(bw, h1.Par, h1.Par, ceye, 1.2f);
-                        Shot("celebration-par", ceye, new Vector3(-8f, Yaw(h1.Direction), 0f));
+                        void Celebrate(string name, int strokes, Vector3 at, Vector3 euler)
+                        {
+                            cam.transform.SetPositionAndRotation(at, Quaternion.Euler(euler));
+                            cel.StageForPicture(bw, strokes, h1.Par, cam.transform, 1.2f);
+                            Shot(name, at, euler);
+                        }
+                        Celebrate("celebration-birdie", h1.Par - 1, ceye, new Vector3(-12f, Yaw(h1.Direction), 0f));
+                        Celebrate("celebration-par", h1.Par, ceye, new Vector3(-8f, Yaw(h1.Direction), 0f));
+                        // A tap-in: standing 0.75 m short of the basket, looking past it.
+                        Vector2 tap = h1.Basket - h1.Direction * 0.75f;
+                        Celebrate("celebration-tapin", h1.Par, new Vector3(tap.x, Ground(tap) + 1.65f, tap.y), new Vector3(5f, Yaw(h1.Direction), 0f));
                         foreach (var n in new[] { "Celebration Sparks", "Celebration Word" }) { var g = GameObject.Find(n); if (g != null) Object.DestroyImmediate(g); }
                     }
                 }

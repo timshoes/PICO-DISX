@@ -165,11 +165,14 @@ namespace DiscGolf.World
                         Vector3 sd = (Quaternion.AngleAxis(sideSign * (38f + R() * 22f), Vector3.up) * d + Vector3.down * (0.08f + 0.15f * R())).normalized;
                         // Short sprays, many of them: a mass of needles, not big fronds.
                         float sl = (0.62f + 0.3f * R()) * (1f - 0.3f * u) * Mathf.Sqrt(sizeScale) * (1.2f - f * 0.4f);
+                        // Fewer sprays on Quest 2: make each one larger so the crown still reads full, not a skeleton.
+                        sl *= Mathf.Lerp(1.4f, 1f, Mathf.InverseLerp(0.6f, 1f, ConiferDetail));
                         int tile = R() < 0.3f ? SequoiaSpray : FirSpray;
                         Color cs = Color.Lerp(cb, ct, 0.25f + 0.5f * u); cs.a = 0.3f + 0.5f * u;
                         { float rl = (R() - 0.5f) * 50f; cards.Add(at - sd * 0.1f, sd, Across(sd, rl), sl, sl * 0.7f, tile, cs, ct, 0.03f); if (ConiferDetail > 0.8f && R() < 0.6f) cards.Add(at - sd * 0.1f, (sd + Vector3.down * 0.2f).normalized, Across(sd, rl + 75f), sl * 0.85f, sl * 0.55f, FirSpray, cs, ct, 0.03f); }
                     }
                     float tl = (0.75f + 0.3f * R()) * Mathf.Sqrt(sizeScale);
+                    tl *= Mathf.Lerp(1.3f, 1f, Mathf.InverseLerp(0.6f, 1f, ConiferDetail));
                     Vector3 tipAt = b + d * len * 0.9f + sag;
                     cards.Add(tipAt, (d + Vector3.down * 0.1f).normalized, Across(d, (R() - 0.5f) * 30f), tl, tl * 0.6f, FirSpray, Color.Lerp(cb, ct, 0.6f), ct, 0.035f);
                     if (R() < 0.5f * ConiferDetail)

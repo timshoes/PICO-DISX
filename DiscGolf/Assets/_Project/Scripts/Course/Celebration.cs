@@ -22,6 +22,10 @@ namespace DiscGolf.Course
         float _wordTime = -1f, _wordScale = 1f;
         Vector3 _wordBase;
         static Texture2D s_Dot;
+        bool _near;
+
+        [Tooltip("Holed from closer than this (m), the celebration plays in front of the player instead of above the basket.")]
+        public float NearDistance = 6f;
 
         void Awake() { _flow = GetComponent<HoleFlow>(); }
 
@@ -36,15 +40,32 @@ namespace DiscGolf.Course
         void OnHoled(int strokes, int par, bool tappedIn)
         {
             if (_flow == null || _flow.Basket == null) return;
-            Play(_flow.Basket.position, strokes, par, true);
+            var cam = Camera.main;
+            Play(_flow.Basket.position, strokes, par, true, cam != null ? cam.transform : null);
         }
 
         /// <summary>Celebrate a basket at <paramref name="basket"/> for this score.</summary>
-        public void Play(Vector3 basket, int strokes, int par, bool sound)
+        public void Play(Vector3 basket, int strokes, int par, bool sound, Transform eye = null)
         {
             int diff = strokes - par;
             int level = diff <= -1 ? 2 : diff == 0 ? 1 : 0;   // 2 big, 1 medium, 0 small
             Vector3 at = basket + Vector3.up * 1.4f;
+            // Holed from close by (a tap-in or a short putt), the player stands under the basket and a
+            // fountain above it is out of sight (seen in the emulator, 29 Dec). Then the celebration
+            // happens a few metres in front of them instead, lower, where they are looking.
+            _near = false;
+            if (eye != null)
+            {
+                Vector3 flat = eye.position - basket; flat.y = 0f;
+                if (flat.magnitude < NearDistance)
+                {
+                    Vector3 fwd = eye.forward; fwd.y = 0f;
+                    if (fwd.sqrMagnitude < 0.01f) fwd = -flat;
+                    fwd.Normalize();
+                    at = new Vector3(eye.position.x, basket.y, eye.position.z) + fwd * 4.5f + Vector3.up * 0.3f;
+                    _near = true;
+                }
+            }
             Burst(at, level, diff);
             Word(at, level, HoleFlow.ScoreName(strokes, par) + "!");
             if (sound) Chime(at, level, diff);
@@ -52,12 +73,12 @@ namespace DiscGolf.Course
         }
 
         /// <summary>For the snapshot tool: run the celebration forward <paramref name="seconds"/> as seen from <paramref name="eye"/>.</summary>
-        public void StageForPicture(Vector3 basket, int strokes, int par, Vector3 eye, float seconds)
+        public void StageForPicture(Vector3 basket, int strokes, int par, Transform eye, float seconds)
         {
             if (_flow == null) _flow = GetComponent<HoleFlow>();
-            Play(basket, strokes, par, false);
+            Play(basket, strokes, par, false, eye);
             if (_burst != null) _burst.Simulate(seconds, true, false, true);
-            if (_word != null) { _wordTime = seconds; PlaceWord(eye); }
+            if (_word != null) { _wordTime = seconds; PlaceWord(eye.position); }
         }
 
         /// <summary>A soft round spark, made once.</summary>
@@ -118,10 +139,12 @@ namespace DiscGolf.Course
                                       : new ParticleSystem.MinMaxGradient(cool, white);
             // Speed for the top of the fountain: v = sqrt(2 g h), with the reduced gravity.
             float h = level == 2 ? FountainHeight * (diff <= -2 ? 1.4f : 1f) : level == 1 ? FountainHeight * 0.45f : 3f;
+            if (_near) h = Mathf.Min(h, level == 2 ? 5f : 3.5f);   // stays in view from 4.5 m away
             float v = Mathf.Sqrt(2f * 9.81f * 0.35f * h);
             m.startSpeed = new ParticleSystem.MinMaxCurve(v * 0.7f, v);
             m.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, level == 2 ? 4.5f : 3f);
             m.startSize = level == 2 ? new ParticleSystem.MinMaxCurve(0.55f, 1.3f) : level == 1 ? new ParticleSystem.MinMaxCurve(0.4f, 0.85f) : new ParticleSystem.MinMaxCurve(0.1f, 0.22f);
+            if (_near) { var ss = m.startSize; ss.constantMin *= 0.4f; ss.constantMax *= 0.4f; m.startSize = ss; }
             var shape2 = _burst.shape; shape2.angle = level == 2 ? 22f : 14f;
             _burst.Clear();
             _burst.Emit(level == 2 ? (diff <= -2 ? 520 : 380) : level == 1 ? 180 : 45);
@@ -152,7 +175,7 @@ namespace DiscGolf.Course
             _word.color = level == 2 ? new Color(1f, 0.85f, 0.4f) : Color.white;
             _wordScale = level == 2 ? 1f : level == 1 ? 0.6f : 0.35f;
             // Above the basket's own sign, so the two never overlap.
-            _wordBase = at + Vector3.up * (level == 2 ? 6f : 4.5f);
+            _wordBase = at + Vector3.up * (_near ? 3.4f : level == 2 ? 6f : 4.5f);
             _wordTime = 0f;
             _word.gameObject.SetActive(true);
         }
