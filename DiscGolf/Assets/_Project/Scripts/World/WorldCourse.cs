@@ -351,10 +351,13 @@ namespace DiscGolf.World
                 return Clear(OnGround(p), holeNumber);
             }
             Vector3 g = OnGround(rest);
-            if (rest.y > g.y + 1.5f || Blocked(g))
+            // A throw that got nowhere (the disc dropped against a trunk or a rock right in front) means
+            // there is no line from here: relief, as for a blocked stance.
+            Vector3 moved = rest - from; moved.y = 0f;
+            if (rest.y > g.y + 1.5f || Blocked(g) || moved.magnitude < 1.0f)
             {
                 rule = LieRule.Unplayable;
-                return Clear(g, holeNumber);
+                return Clear(g, holeNumber, moved.magnitude < 1.0f);
             }
             return g;
         }
@@ -376,10 +379,22 @@ namespace DiscGolf.World
         }
 
         /// <summary>Move a lie toward the hole's fairway line until there is room to throw.</summary>
-        Vector3 Clear(Vector3 lie, int holeNumber)
+        Vector3 Clear(Vector3 lie, int holeNumber, bool noLine = false)
         {
             var h = Course != null ? Course.Hole(holeNumber) : null;
-            if (h == null || !Blocked(lie)) return lie;
+            if (h == null || (!noLine && !Blocked(lie))) return lie;
+            if (noLine)
+            {
+                // No line from here: back along the hole, 3 m nearer the tee, onto the fairway line.
+                CourseRecipe.DistanceToFairway(h, lie.x, lie.z, out float a0);
+                float len = Mathf.Max(1f, Vector2.Distance(h.Tee, h.Basket));
+                for (float t = a0 - 3f / len; t >= 0f; t -= 1f / len)
+                {
+                    Vector2 q = Vector2.Lerp(h.Tee, h.Basket, t);
+                    var g = new Vector3(q.x, HeightAt(q.x, q.y), q.y);
+                    if (!Blocked(g) && !InWater(q.x, q.y)) return g;
+                }
+            }
             CourseRecipe.DistanceToFairway(h, lie.x, lie.z, out float along);
             Vector2 target = Vector2.Lerp(h.Tee, h.Basket, along);
             Vector2 p = new Vector2(lie.x, lie.z);

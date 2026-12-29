@@ -199,7 +199,7 @@ namespace DiscGolf.World
                     if (!tunnel)
                     {
                         float lobe = Mathf.Pow(Mathf.Max(0f, Mathf.Cos((a - rootPhase) * roots * 0.5f)), 6f);
-                        flute += lobe * 0.9f * Mathf.Exp(-y / 1.8f) * (0.8f + 0.4f * Mathf.PerlinNoise(a * 3f, ox));
+                        flute += lobe * 0.3f * Mathf.Exp(-y / 1.3f) * (0.8f + 0.4f * Mathf.PerlinNoise(a * 3f, ox));
                     }
                     var pv = new Vector3(Mathf.Cos(a) * rr * flute, y, Mathf.Sin(a) * rr * flute);
                     // In the tunnel the trunk splits in two: each point inside the tunnel moves out to

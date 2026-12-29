@@ -67,7 +67,9 @@ namespace DiscGolf.World
                 {
                     Vector3 rel = p - cut.Centre;
                     float above = Vector3.Dot(rel, cut.Normal);
-                    if (above <= 0f) continue;
+                    // Only shave what stands a little proud on the cut's own side: never pull the far side of a
+                    // leg or a fin across an opening onto the plane.
+                    if (above <= 0f || above > cut.Depth * 2.5f || Vector3.Dot(n0[i], cut.Normal) < 0.2f) continue;
                     float lateral = (rel - cut.Normal * above).magnitude / cut.Radius;
                     if (lateral >= 1f) continue;
                     float w = 1f - Mathf.SmoothStep(0.55f, 1f, lateral);
