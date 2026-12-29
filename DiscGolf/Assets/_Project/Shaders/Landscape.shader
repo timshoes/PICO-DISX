@@ -15,6 +15,7 @@ Shader "DiscGolf/Landscape"
         [NoScaleOffset] _Bumps ("Surface bumps (array)", 2DArray) = "" {}
         _BumpStrength ("Bump strength", Range(0, 2)) = 0.9
         _ColourDepth ("Colour depth (gain after squaring)", Range(0.5, 3)) = 1.7
+        _ZBias ("Depth pull toward the eye, for things laid flat on the ground", Float) = 0
     }
     SubShader
     {
@@ -23,6 +24,7 @@ Shader "DiscGolf/Landscape"
         {
             Name "ForwardLit"
             Tags { "LightMode" = "UniversalForward" }
+            Offset [_ZBias], [_ZBias]
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
@@ -377,6 +379,7 @@ Shader "DiscGolf/Landscape"
             Name "DepthOnly"
             Tags { "LightMode" = "DepthOnly" }
             ZWrite On ColorMask R
+            Offset [_ZBias], [_ZBias]
             HLSLPROGRAM
             #pragma vertex vertDepth
             #pragma fragment fragDepth

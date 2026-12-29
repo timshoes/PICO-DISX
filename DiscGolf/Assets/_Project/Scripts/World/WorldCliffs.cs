@@ -80,12 +80,36 @@ namespace DiscGolf.World
             return z1;
         }
 
+        /// <summary>Within <paramref name="range"/> m of any hole's line from tee to basket?</summary>
+        bool NearPlay(float x, float z, float range)
+        {
+            if (!HasCourse) return false;
+            foreach (var h in Course.Holes)
+                if (CourseRecipe.DistanceToFairway(h, x, z, out _) < range) return true;
+            return false;
+        }
+
         IEnumerator BuildCliffs(Transform parent)
         {
             if (CliffStep <= 0f || _h == null) yield break;
             float t0 = Time.realtimeSinceStartup, frame = t0;
             int cellsUsed = 0, trisTotal = 0;
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
+            var cv = new List<Vector3>(); var ct = new List<int>();
+            int solidTris = 0;
+            // The skin stands out from the ground: near the holes it gets a collider of its own, so a
+            // disc hits the rock face you see, not the ground hidden behind it.
+            void FlushSolid(int index)
+            {
+                if (cv.Count == 0) return;
+                var m = Own(new Mesh { name = "Cliff Solid " + index, indexFormat = cv.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 });
+                m.SetVertices(cv); m.SetTriangles(ct, 0); m.RecalculateBounds();
+                var go = new GameObject("Cliff Solid " + index);
+                go.transform.SetParent(parent, false);
+                go.AddComponent<MeshCollider>().sharedMesh = m;
+                solidTris += ct.Count / 3;
+                cv.Clear(); ct.Clear();
+            }
             void Flush(int index)
             {
                 if (v.Count == 0) return;
@@ -146,12 +170,20 @@ namespace DiscGolf.World
                                     int a = b0 + vj * (su + 1) + vi, b = a + 1, cc = a + su + 1, e = cc + 1;
                                     t.Add(a); t.Add(cc); t.Add(e); t.Add(a); t.Add(e); t.Add(b);
                                 }
+                            if (NearPlay(xm, zm, 45f))
+                            {
+                                int s0 = cv.Count, tris0 = t.Count - su * sv * 6;
+                                for (int q = b0; q < v.Count; q++) cv.Add(v[q]);
+                                for (int q = tris0; q < t.Count; q++) ct.Add(t[q] - b0 + s0);
+                                if (cv.Count > 60000) FlushSolid(chunk);
+                            }
                             if (v.Count > 60000) Flush(chunk);
                         }
+                    FlushSolid(chunk);
                     Flush(chunk);
                     if (Time.realtimeSinceStartup - frame > 0.008f) { yield return null; frame = Time.realtimeSinceStartup; }
                 }
-            Debug.Log($"[DISX] Cliffs: {cellsUsed} cells, {trisTotal / 1000}k triangles, in {(Time.realtimeSinceStartup - t0) * 1000f:0} ms");
+            Debug.Log($"[DISX] Cliffs: {cellsUsed} cells, {trisTotal / 1000}k triangles ({solidTris} solid near the holes), in {(Time.realtimeSinceStartup - t0) * 1000f:0} ms");
         }
     }
 }

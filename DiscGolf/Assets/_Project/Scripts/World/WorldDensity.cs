@@ -65,7 +65,7 @@ namespace DiscGolf.World
             mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0);
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
             Shapes.Tag(mesh, true, col => col.r > col.g * 1.12f ? Shapes.DesertDirt : 0);
-            AddMesh(name, parent, mesh, LandscapeMaterial, false, false);
+            AddMesh(name, parent, mesh, OverlayMaterial, false, false);
         }
 
         /// <summary>Points along a meandering curve from a to b, kept off water.</summary>

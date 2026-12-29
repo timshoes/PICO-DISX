@@ -360,33 +360,19 @@ namespace DiscGolf.World
                     if (!InWater(p.x, p.z)) break;
                 }
                 p -= d / Mathf.Max(len, 1e-3f) * 1.5f;  // a step back onto the bank
-                // In again from the same bank: never a loop. Like a drop zone, the next throw is from
-                // the far side, on the line to the basket.
-                Vector3 fromFlat = from; fromFlat.y = p.y;
-                var hole = holeNumber >= 1 && holeNumber <= Course.Holes.Count ? Course.Holes[holeNumber - 1] : null;
-                if (hole != null && Vector3.Distance(fromFlat, p) < 4f)
-                {
-                    Vector3 toB = new Vector3(hole.Basket.x - rest.x, 0f, hole.Basket.y - rest.z);
-                    float lb = toB.magnitude;
-                    if (lb > 1f)
-                    {
-                        toB /= lb;
-                        Vector3 q = rest;
-                        for (float s = 0f; s < lb; s += 0.5f) { q = rest + toB * s; if (!InWater(q.x, q.z)) break; }
-                        q += toB * 2f;
-                        if (!InWater(q.x, q.z)) return Clear(OnGround(q), holeNumber);
-                    }
-                }
+                // Tim, 29 Dec: from the shore on the thrower's side (the side farther from the basket),
+                // where the disc went in, as in real disc golf. Never a free drop across the water.
                 return Clear(OnGround(p), holeNumber);
             }
             Vector3 g = OnGround(rest);
             // A throw that got nowhere (the disc dropped against a trunk or a rock right in front) means
             // there is no line from here: relief, as for a blocked stance.
             Vector3 moved = rest - from; moved.y = 0f;
-            if (rest.y > g.y + 1.5f || Blocked(g) || moved.magnitude < 1.0f)
+            bool noLine = moved.magnitude < 1.0f || LineBlocked(g, holeNumber);
+            if (rest.y > g.y + 1.5f || Blocked(g) || noLine)
             {
                 rule = LieRule.Unplayable;
-                return Clear(g, holeNumber, moved.magnitude < 1.0f);
+                return Clear(g, holeNumber, noLine);
             }
             return g;
         }
@@ -400,6 +386,32 @@ namespace DiscGolf.World
             {
                 if (c.attachedRigidbody != null) continue;            // discs
                 if (!c.transform.IsChildOf(Root)) continue;           // the basket, the room, the player
+                if (c.transform.parent != null && c.transform.parent.name == "Ground") continue;
+                if (c.name == "Footbridge" || c.name.StartsWith("Tee Pad")) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Is there rock or a trunk right in front of a player standing at <paramref name="ground"/>,
+        /// facing the basket (a throw would hit it within a couple of metres)? Then there is no line.
+        /// </summary>
+        bool LineBlocked(Vector3 ground, int holeNumber)
+        {
+            if (Root == null || Course == null) return false;
+            var h = Course.Hole(holeNumber);
+            if (h == null) return false;
+            Vector3 toB = new Vector3(h.Basket.x - ground.x, 0f, h.Basket.y - ground.z);
+            float lb = toB.magnitude;
+            if (lb < 3f) return false;
+            Vector3 eye = Root.TransformPoint(ground + Vector3.up * 1.25f);
+            Vector3 dir = Root.TransformDirection(toB / lb);
+            foreach (var hit in Physics.SphereCastAll(eye, 0.18f, dir, 2.2f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var c = hit.collider;
+                if (c.attachedRigidbody != null) continue;
+                if (!c.transform.IsChildOf(Root)) continue;
                 if (c.transform.parent != null && c.transform.parent.name == "Ground") continue;
                 if (c.name == "Footbridge" || c.name.StartsWith("Tee Pad")) continue;
                 return true;
@@ -421,7 +433,7 @@ namespace DiscGolf.World
                 {
                     Vector2 q = Vector2.Lerp(h.Tee, h.Basket, t);
                     var g = new Vector3(q.x, HeightAt(q.x, q.y), q.y);
-                    if (!Blocked(g) && !InWater(q.x, q.y)) return g;
+                    if (!Blocked(g) && !InWater(q.x, q.y) && !LineBlocked(g, holeNumber)) return g;
                 }
             }
             CourseRecipe.DistanceToFairway(h, lie.x, lie.z, out float along);
@@ -432,14 +444,14 @@ namespace DiscGolf.World
             {
                 Vector2 q = Vector2.MoveTowards(p, target, s);
                 var g = new Vector3(q.x, HeightAt(q.x, q.y), q.y);
-                if (!Blocked(g) && !InWater(q.x, q.y)) return g;
+                if (!Blocked(g) && !InWater(q.x, q.y) && !LineBlocked(g, holeNumber)) return g;
             }
             // Still blocked on the line itself: step back toward the tee.
             for (float t = along; t >= 0f; t -= 0.02f)
             {
                 Vector2 q = Vector2.Lerp(h.Tee, h.Basket, t);
                 var g = new Vector3(q.x, HeightAt(q.x, q.y), q.y);
-                if (!Blocked(g) && !InWater(q.x, q.y)) return g;
+                if (!Blocked(g) && !InWater(q.x, q.y) && !LineBlocked(g, holeNumber)) return g;
             }
             return new Vector3(h.Tee.x, HeightAt(h.Tee.x, h.Tee.y), h.Tee.y);
         }
@@ -644,7 +656,7 @@ namespace DiscGolf.World
             // The footbridge where the fairway crosses.
             Vector2 at = c + dir * CreekMeander(0f);
             float yaw = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
-            Place("Footbridge", parent, Own(Shapes.Bridge(11f, 1.9f)), new Vector3(at.x, 0.05f, at.y), yaw, Vector3.one, true);
+            Place("Footbridge", parent, Own(Shapes.Bridge(11f, 1.9f)), new Vector3(at.x, 0.05f, at.y), yaw, Vector3.one, true, OverlayMaterial);
             WaterfallSpots.Add(new Vector3(at.x, 0f, at.y));
             // Mossy boulders along the banks.
             var mossy = Recipe.Granite * 0.7f + new Color(0.02f, 0.12f, 0.03f);
@@ -947,7 +959,7 @@ namespace DiscGolf.World
                 {
                     float mid = (a1 + edges[k + 1] + gapR) * 0.5f, rs = 0.7f + 0.6f * FR();
                     Vector3 at = from + across * mid + flat.normalized * 0.2f - Vector3.up * rs * 0.3f;
-                    Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.2f, rs, rs * 1.1f), false);
+                    Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.2f, rs, rs * 1.1f), true);
                 }
             }
             // The ledge the water pours from, so it never starts in mid-air: a broad block whose
@@ -955,14 +967,14 @@ namespace DiscGolf.World
             {
                 float lw = width * 1.25f, lh = Mathf.Max(1.6f, Mathf.Min(4f, (from.y - to.y) * 0.5f));
                 Vector3 at = from - flat.normalized * (lw * 0.3f) - Vector3.up * (lh * 0.32f);
-                Place("Fall Ledge", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, Quaternion.LookRotation(flat.normalized).eulerAngles.y, new Vector3(lw, lh, lw * 0.8f), false);
+                Place("Fall Ledge", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, Quaternion.LookRotation(flat.normalized).eulerAngles.y, new Vector3(lw, lh, lw * 0.8f), true);
             }
             // White water breaking on rocks at the foot.
             for (int k = 0; k < 3; k++)
             {
                 float rs = 0.6f + 0.7f * FR();
                 Vector3 at = to + across * ((FR() - 0.5f) * 1.6f) - flat.normalized * (0.4f + FR()) - Vector3.up * rs * 0.25f;
-                Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.3f, rs * 0.8f, rs), false);
+                Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.3f, rs * 0.8f, rs), true);
             }
             var mesh = Own(new Mesh { name = "Fall " + index });
             mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);
@@ -1093,7 +1105,7 @@ namespace DiscGolf.World
             Shapes.Tag(mesh, true, _ => Shapes.Plain);   // plain grey concrete; the fine detail noise gives it grain
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = LandscapeMaterial;
+            mr.sharedMaterial = OverlayMaterial;
         }
 
     }

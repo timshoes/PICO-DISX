@@ -25,8 +25,10 @@ namespace DiscGolf.Throwing
 
         [Header("Shared")]
         public DiscBag Bag;
-        [Tooltip("What aim assist nudges toward, normally the basket.")]
+        [Tooltip("What aim assist nudges toward, normally the basket (eye-gaze aiming moves it to where you look).")]
         public Transform AimTarget;
+        /// <summary>The basket itself, whatever aim assist is nudging toward (set from AimTarget at start).</summary>
+        public Transform Basket;
 
         [Header("Forgiveness")]
         [Tooltip("Small boost for indoor swings, which are shorter than a real run-up. 1 = your real hand speed.")]
@@ -63,6 +65,7 @@ namespace DiscGolf.Throwing
         void Awake()
         {
             Instance = this;
+            if (Basket == null) Basket = AimTarget;
             foreach (var s in Sources) if (s != null) s.Hub = this;
         }
 
@@ -127,7 +130,8 @@ namespace DiscGolf.Throwing
                 if (rawSpeed > WobbleClampSpeed) v = v / rawSpeed * WobbleClampSpeed;
                 v *= ArmSpeedScale;
             }
-            if (AimTarget != null) v = ThrowMath.AimAssist(v, release.Position, AimTarget.position, AimAssistDegrees);
+            // Caddie aims exactly where the player pointed; only real swings get the nudge.
+            if (AimTarget != null && release.Source != ThrowInputMode.Caddie) v = ThrowMath.AimAssist(v, release.Position, AimTarget.position, AimAssistDegrees);
             release.Velocity = v;
 
             LastRelease = release;
@@ -203,6 +207,19 @@ namespace DiscGolf.Throwing
             foreach (var d in _onCourse) if (d != null && !d.InBasket && d.Spec == spec) return true;
             if (Sources != null) foreach (var s in Sources) if (s != null && s.HeldDisc != null && s.HeldDisc.Spec == spec) return true;
             return false;
+        }
+
+        /// <summary>A tap-in: the disc in the hand goes in the basket (it is not thrown).</summary>
+        public void ClearHandsForTapIn()
+        {
+            if (Sources == null) return;
+            foreach (var s in Sources)
+            {
+                if (s == null) continue;
+                var d = s.HeldDisc;
+                s.ClearHand();
+                if (d != null) Destroy(d.gameObject);
+            }
         }
 
         /// <summary>Clear every disc on the course, for a new hole.</summary>

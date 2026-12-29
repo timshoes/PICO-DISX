@@ -43,6 +43,8 @@ namespace DiscGolf.Course
         static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
         static Font s_Font;
 
+        static string CamText() => DiscCam.Mode == DiscCam.CamMode.Follow ? "Cam: ride" : "Cam: stay";
+
         void Start()
         {
             s_Font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -84,13 +86,20 @@ namespace DiscGolf.Course
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             // Buttons along the bottom.
-            var bs = new Vector3(0.075f, 0.034f, 0.02f);
-            float by = -H * 0.5f + 0.03f, bx0 = -W * 0.5f + 0.055f;
+            var bs = new Vector3(0.058f, 0.034f, 0.02f);
+            float by = -H * 0.5f + 0.03f, bx0 = -W * 0.5f + 0.04f;
             if (Menu != null)
             {
                 Menu.AddButton(_panel, "Restart", new Vector3(bx0, by, -0.008f), bs, () => { Hole.Restart(); Debug.Log("[DISX] Card: restart"); });
-                Menu.AddButton(_panel, "Redo", new Vector3(bx0 + 0.085f, by, -0.008f), bs, () => Hole.Redo());
-                _exitLabel = Menu.AddButton(_panel, "Exit", new Vector3(bx0 + 0.17f, by, -0.008f), bs, PressExit);
+                Menu.AddButton(_panel, "Redo", new Vector3(bx0 + 0.064f, by, -0.008f), bs, () => Hole.Redo());
+                _exitLabel = Menu.AddButton(_panel, "Exit", new Vector3(bx0 + 0.128f, by, -0.008f), bs, PressExit);
+                TextMesh camLabel = null;
+                camLabel = Menu.AddButton(_panel, CamText(), new Vector3(bx0 + 0.192f, by, -0.008f), bs, () =>
+                {
+                    DiscCam.Mode = DiscCam.Mode == DiscCam.CamMode.Follow ? DiscCam.CamMode.Stay : DiscCam.CamMode.Follow;
+                    if (camLabel != null) camLabel.text = CamText();
+                    Debug.Log($"[DISX] Card: disc cam {DiscCam.Mode}");
+                });
             }
 
             _gripL = new InputAction("Card grip L", InputActionType.Button, "<XRController>{LeftHand}/gripPressed");

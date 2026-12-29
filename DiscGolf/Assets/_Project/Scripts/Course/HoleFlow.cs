@@ -24,6 +24,8 @@ namespace DiscGolf.Course
         public Transform CourseRoot;
         public Transform Tee;
         public Transform Basket;
+        [Tooltip("See-through colour material for the disc tracer and the disc cam comfort tunnel.")]
+        public Material GlowMaterial;
         [Tooltip("The playable ground; lies outside it are pulled back onto its edge.")]
         public Transform Island;
         public float IslandRadius = 29.5f;
@@ -38,8 +40,16 @@ namespace DiscGolf.Course
         public float StandBehindLie = 0.5f;
         [Tooltip("Never stand closer than this to the basket after a throw (m).")]
         public float MinBasketStand = 2.2f;
-        [Tooltip("A disc that stops this close to the basket (m) is tapped in for one more stroke.")]
-        public float TapInDistance = 1.0f;
+        [Tooltip("A disc that stops this close to the basket (m) can be tapped in: touch the basket with a disc (or point at it and press). The game never does it for you.")]
+        public float TapInDistance = 0.5f;
+        [Tooltip("Where you stand for a tap-in: this far from the basket (m), within reach.")]
+        public float TapInStand = 0.75f;
+        /// <summary>The disc lies close enough to tap in.</summary>
+        public bool TapInReady { get; private set; }
+        /// <summary>The hole that is being played (one per scene).</summary>
+        public static HoleFlow Current { get; private set; }
+        /// <summary>The disc went in (or was tapped in): strokes, par, tapped in.</summary>
+        public event System.Action<int, int, bool> Holed;
         [Tooltip("Where you stand on the tee: this far behind its centre, m.")]
         public float TeeStandBack = 0.8f;
 
@@ -105,6 +115,9 @@ namespace DiscGolf.Course
 
         void Awake()
         {
+            Current = this;
+            if (GetComponent<Celebration>() == null) gameObject.AddComponent<Celebration>();
+            if (GetComponent<DiscCam>() == null) gameObject.AddComponent<DiscCam>();
             if (CourseRoot != null)
             {
                 _startPos = CourseRoot.position;
@@ -272,6 +285,7 @@ namespace DiscGolf.Course
                 }
             }
             _hasLastLie = false;
+            TapInReady = false;
             Strokes = 0;
             Complete = false;
             ShotDistances.Clear(); ShotLies.Clear(); Redos = 0; _redoReady = false; _lastThrown = null;
@@ -313,6 +327,7 @@ namespace DiscGolf.Course
                 _hub.LockThrows("hole complete, use Replay or Next hole");
                 Debug.Log($"[DISX] {HoleName} complete: {Strokes} strokes, par {Par} ({ScoreName(Strokes, Par)})");
                 UpdateScoreboard();
+                Holed?.Invoke(Strokes, Par, false);
                 return;
             }
 
@@ -344,19 +359,10 @@ namespace DiscGolf.Course
             if (CourseRoot != null) { _lastLieCourse = CourseRoot.InverseTransformPoint(lie); _hasLastLie = true; }
             // Keep the landed disc with the course so it slides along and marks the lie.
             if (CourseRoot != null) disc.transform.SetParent(CourseRoot, true);
-            // A disc that stops right under the basket is a gimme: the tap-in counts as one more
-            // stroke and the hole is done, instead of fiddling with a putt from half a metre.
-            if (Basket != null && Vector3.ProjectOnPlane(Basket.position - lie, Vector3.up).magnitude < TapInDistance)
-            {
-                Strokes++;
-                Complete = true;
-                Card[HoleNumber] = (Strokes, Par, Redos);
-                Status = $"Tapped in! {Strokes} ({ScoreName(Strokes, Par)})";
-                _hub.LockThrows("hole complete, use Replay or Next hole");
-                Debug.Log($"[DISX] {HoleName} complete: {Strokes} strokes, par {Par} ({ScoreName(Strokes, Par)}), tapped in");
-                UpdateScoreboard();
-                return;
-            }
+            // A disc that stops right under the basket can be tapped in, but only by the player
+            // (Tim, 29 Dec: the game must not finish the hole for you): you are put within reach.
+            TapInReady = Basket != null && Vector3.ProjectOnPlane(Basket.position - lie, Vector3.up).magnitude < TapInDistance;
+            if (TapInReady) Debug.Log($"[DISX] {HoleName}: {Vector3.ProjectOnPlane(Basket.position - lie, Vector3.up).magnitude:0.00} m from the basket, tap in");
             if (Terrain != null) Terrain.SetLie(lie);
             MoveToLie(lie);
         }
@@ -402,14 +408,15 @@ namespace DiscGolf.Course
             _fromRot = CourseRoot.rotation;
             // Stand just behind the disc, on the line from the basket, so it is in front of you.
             // Near the basket, step back so a tap-in has the basket in view, not in your face.
-            Place(lie, Mathf.Max(StandBehindLie, MinBasketStand - toBasket.magnitude), out _toPos, out _toRot);
+            float stand = TapInReady ? TapInStand : MinBasketStand;
+            Place(lie, Mathf.Max(TapInReady ? 0f : StandBehindLie, stand - toBasket.magnitude), out _toPos, out _toRot);
             _slideStartTime = Time.time + SlideDelay;
             _slideSeconds = SlideSeconds;
             _sliding = true;
             _hub.LockThrows("moving to your lie");
 
             float dist = toBasket.magnitude;
-            Status = $"Lie: {dist:0.0} m to the basket";
+            Status = TapInReady ? "Tap in: touch the basket with your disc" : $"Lie: {dist:0.0} m to the basket";
             Debug.Log($"[DISX] {HoleName}: stroke {Strokes} lies {dist:0.0} m from the basket");
             UpdateScoreboard();
         }
@@ -417,6 +424,7 @@ namespace DiscGolf.Course
         void Update()
         {
             if (_restart.WasPressedThisFrame()) Restart();
+            CheckTapIn();
 
             // A disc that never settles (stuck in a tree, rolling forever) must not lock the game.
             if (!Complete && !_sliding && _hub != null && _hub.ThrowsLocked && _lastThrown != null && _lastThrown.IsLoose && Time.time - _thrownAt > LostDiscSeconds)
@@ -425,6 +433,8 @@ namespace DiscGolf.Course
                 _hub.UnlockThrows();
             }
 
+            // Riding with the disc cam: the course waits until you are back with the thrower.
+            if (_sliding && DiscCam.Busy && Time.time > _slideStartTime - 0.2f) _slideStartTime = Time.time + 0.2f;
             if (_sliding && CourseRoot != null && Time.time >= _slideStartTime)
             {
                 float t = Mathf.Clamp01((Time.time - _slideStartTime) / _slideSeconds);
@@ -484,6 +494,36 @@ namespace DiscGolf.Course
             Status = "Redo: throw again";
             Debug.Log($"[DISX] {HoleName}: redo, back to stroke {Strokes + 1} (redos {Redos})");
             UpdateScoreboard();
+        }
+
+        /// <summary>A held disc touching the basket (tray to band) taps in, when the lie allows it.</summary>
+        void CheckTapIn()
+        {
+            if (!TapInReady || Complete || _sliding || _hub == null || Basket == null || _hub.Sources == null) return;
+            foreach (var s in _hub.Sources)
+            {
+                if (s == null || !s.IsActiveSource) continue;
+                var d = s.HeldDisc;
+                if (d == null) continue;
+                Vector3 local = Basket.InverseTransformPoint(d.transform.position);
+                if (new Vector2(local.x, local.z).magnitude < 0.42f && local.y > 0.45f && local.y < 1.5f) { TapIn(); return; }
+            }
+        }
+
+        /// <summary>The player tapped the basket with a disc (or pointed at it and pressed): one more stroke, holed.</summary>
+        public bool TapIn()
+        {
+            if (!TapInReady || Complete) return false;
+            TapInReady = false;
+            Strokes++;
+            Complete = true;
+            Card[HoleNumber] = (Strokes, Par, Redos);
+            Status = $"Tapped in! {Strokes} ({ScoreName(Strokes, Par)})";
+            if (_hub != null) { _hub.ClearHandsForTapIn(); _hub.LockThrows("hole complete, use Replay or Next hole"); }
+            Debug.Log($"[DISX] {HoleName} complete: {Strokes} strokes, par {Par} ({ScoreName(Strokes, Par)}), tapped in");
+            UpdateScoreboard();
+            Holed?.Invoke(Strokes, Par, true);
+            return true;
         }
 
         public static string ScoreName(int strokes, int par)

@@ -124,6 +124,7 @@ namespace DiscGolf.Throwing
 
             if (Hub.Bag != null && Held == null) Hub.Bag.ReportHand(grabPoint);
 
+            if (Held == null) HidePreview();
             if (Held == null)
             {
                 TargetingLieDisc = Hub.LieDisc != null && !Hub.ThrowsLocked && PointingAt(grabPoint, Hub.LieDisc.transform.position);
@@ -145,6 +146,7 @@ namespace DiscGolf.Throwing
             Vector3 bodyFwd = Rig != null ? Rig.BodyForward : Vector3.forward;
             _window.Add(now, grabPoint);
             Judge.Add(now, grabPoint, hold.rotation * Vector3.up, bodyFwd);
+            DrawSkyPreview(hold.position);
             if (_flyT < 1f) return;  // still flying in from the ground
             var d = Judge.Step(now, true, Grip, !_gripLatched, bodyFwd, grabPoint);
             if (d.Kind != ReleaseJudge.Kind.None) Release(d);
@@ -208,7 +210,7 @@ namespace DiscGolf.Throwing
                     HoveringDisc = null;
                 }
                 _window.Clear();
-                Judge.Begin(Time.timeAsDouble);
+                BeginHold();
                 return;
             }
             // A hand in the bag takes from the bag (and the disc on the ground goes back in).
@@ -218,7 +220,7 @@ namespace DiscGolf.Throwing
                 Held = disc;
                 _flyT = 1f;
                 _window.Clear();
-                Judge.Begin(Time.timeAsDouble);
+                BeginHold();
                 return;
             }
             // The disc on the ground at your lie can be picked up, or reached for: it flies to the hand.
@@ -229,7 +231,7 @@ namespace DiscGolf.Throwing
             Hub.PickUpLieDisc();
             Held = lie;
             _window.Clear();
-            Judge.Begin(Time.timeAsDouble);
+            BeginHold();
             _flyFrom = new Pose(lie.transform.position, lie.transform.rotation);
             _flyT = close ? 1f : 0f;
             Debug.Log($"[DISX] {Mode}: picked up {lie.Spec.Name} from the ground{(close ? "" : " (flew to the hand)")}");
@@ -251,6 +253,14 @@ namespace DiscGolf.Throwing
             var type = ThrowMath.Classify(v, _lastPalmNormal, travel, bodyFwd, RightHanded);
             float spin = ThrowMath.SpinRps(v.magnitude * Hub.ArmSpeedScale, type, RightHanded);
             ThrowMath.ReleaseAngles(v, d.DiscUp, spin, out float hyzer, out float nose);
+            // Drives fly where the player aimed (the top of the throw, where they look); the swing
+            // gives the power and the tilt. Short putts keep the hand's own line: there the release is the skill.
+            if (ok && !_shortPutt && Rig != null && Rig.Head != null && v.magnitude > 1.5f)
+            {
+                float speed = v.magnitude;
+                v = SkyAim.LaunchDirection(SkyAimDirection, disc.Spec, disc.transform.position, Mathf.Min(speed, Hub.WobbleClampSpeed) * Hub.ArmSpeedScale, hyzer, nose, spin) * speed;
+            }
+            HidePreview();
 
             var release = new ThrowRelease
             {
@@ -264,10 +274,63 @@ namespace DiscGolf.Throwing
                 Source = Mode,
                 IsPractice = !ok,
             };
+            if (ok && !_shortPutt) _lastSpeed = Mathf.Min(v.magnitude, Hub.WobbleClampSpeed) * Hub.ArmSpeedScale;
             Debug.Log($"[DISX] {Mode}: release ({reason}) at {v.magnitude:0.0} m/s, swing peak {d.PeakSpeed:0.0}");
             _window.Clear();
             Hub.Submit(release, disc);
         }
+
+        [Header("Aiming at the sky")]
+        [Tooltip("With a putter this close to the basket (m), the player times the release and aims with the hand; otherwise the disc goes where you look, released for you at the top of the swing.")]
+        public float ShortPuttDistance = 3f;
+        [Tooltip("Speed the aim line assumes before the swing (m/s); it then follows your last throw.")]
+        public float PreviewSpeed = 16f;
+
+        bool _shortPutt;
+        float _lastSpeed = -1f;
+        LineRenderer _preview;
+        readonly System.Collections.Generic.List<Vector3> _previewPath = new System.Collections.Generic.List<Vector3>(256);
+        float _nextPreview;
+
+        /// <summary>Where the player is aiming: the top of the throw, along their gaze.</summary>
+        Vector3 SkyAimDirection => Rig.Head.transform.forward;
+
+        void BeginHold()
+        {
+            Judge.Begin(Time.timeAsDouble);
+            var b = Hub.Basket != null ? Hub.Basket : Hub.AimTarget;
+            float dist = b != null && Rig != null ? Vector3.ProjectOnPlane(b.position - Rig.HeadPosition, Vector3.up).magnitude : 99f;
+            _shortPutt = Held != null && Held.Spec != null && Held.Spec.Speed <= 3f && dist < ShortPuttDistance;
+            Judge.AutoApex = !_shortPutt;
+            if (_shortPutt) Debug.Log($"[DISX] {Mode}: short putt from {dist:0.0} m, you time the release");
+        }
+
+        /// <summary>The climb of the throw from the hand up to its top, along where you look.</summary>
+        void DrawSkyPreview(Vector3 from)
+        {
+            if (_shortPutt || Rig == null || Rig.Head == null || Held == null || Held.Spec == null) { HidePreview(); return; }
+            if (_preview == null)
+            {
+                _preview = new GameObject("Sky Aim Line").AddComponent<LineRenderer>();
+                _preview.transform.SetParent(transform, false);
+                _preview.sharedMaterial = SkyAim.LineMaterial;
+                _preview.widthMultiplier = 0.03f;
+                _preview.numCapVertices = 2;
+                _preview.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            _preview.enabled = SkyAim.LineMaterial != null;
+            if (Time.time < _nextPreview) return;
+            _nextPreview = Time.time + 0.05f;
+            float speed = _lastSpeed > 0f ? _lastSpeed : PreviewSpeed;
+            float spin = ThrowMath.SpinRps(speed, ThrowType.Backhand, RightHanded);
+            Vector3 dir = SkyAim.LaunchDirection(SkyAimDirection, Held.Spec, from, speed, 0f, 0f, spin);
+            var r = new ThrowRelease { Position = from, Velocity = dir * speed, RawVelocity = dir * speed, SpinRps = spin };
+            FlightPredict.ToApex(Held.Spec, r, _previewPath, 4f, true);
+            _preview.positionCount = _previewPath.Count;
+            for (int i = 0; i < _previewPath.Count; i++) _preview.SetPosition(i, _previewPath[i]);
+        }
+
+        void HidePreview() { if (_preview != null && _preview.enabled) _preview.enabled = false; }
 
         public override void ClearHand()
         {

@@ -164,6 +164,42 @@ namespace DiscGolf.World
             return Make("Whoosh", Loopable(s, Rate / 2));
         }
 
+        /// <summary>
+        /// A celebration: a rising run of bell tones (bigger scores, more notes and a brighter top),
+        /// with a soft shimmer underneath. level 2 birdie or better, 1 par, 0 over par.
+        /// </summary>
+        public static AudioClip Celebration(int level, bool eagle)
+        {
+            float[] scale = { 523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f, 1568f };
+            int notes = level == 2 ? (eagle ? 6 : 5) : level == 1 ? 3 : 2;
+            float gap = level == 2 ? 0.11f : 0.14f;
+            int n = (int)(Rate * (notes * gap + 1.6f));
+            var s = new float[n];
+            for (int k = 0; k < notes; k++)
+            {
+                int at = (int)(k * gap * Rate);
+                float f = scale[k];
+                for (int i = at; i < n; i++)
+                {
+                    float t = (i - at) / (float)Rate;
+                    float e = Mathf.Exp(-3.2f * t) * (k == notes - 1 ? 1f : 0.7f);
+                    if (e < 0.002f) break;
+                    s[i] += e * (Mathf.Sin(2f * Mathf.PI * f * t) + 0.35f * Mathf.Sin(2f * Mathf.PI * f * 2.76f * t) * Mathf.Exp(-6f * t));
+                }
+            }
+            if (level == 2)
+            {
+                var r = new System.Random(7);
+                for (int i = 0; i < n; i++)
+                {
+                    float t = i / (float)Rate;
+                    s[i] += ((float)r.NextDouble() * 2f - 1f) * 0.05f * Mathf.Exp(-1.5f * t) * Mathf.Sin(2f * Mathf.PI * 9f * t) ;
+                }
+            }
+            Normalize(s, 0.75f);
+            return Make("Celebration", s);
+        }
+
         /// <summary>Basket chains: many small metal strikes with bright, inharmonic rings that fade.</summary>
         public static AudioClip Chains(int seed)
         {

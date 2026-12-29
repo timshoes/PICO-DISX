@@ -29,6 +29,23 @@ namespace DiscGolf.World
 
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
+        Material _overlay;
+        /// <summary>
+        /// The landscape material for things laid flat on the ground (paths, tee pads, the footbridge):
+        /// drawn pulled a touch toward the eye, so the ground can never poke through and flicker.
+        /// </summary>
+        Material OverlayMaterial
+        {
+            get
+            {
+                if (_overlay == null && LandscapeMaterial != null)
+                {
+                    _overlay = new Material(LandscapeMaterial) { name = "Landscape Overlay" };
+                    _overlay.SetFloat("_ZBias", -2f);
+                }
+                return _overlay != null ? _overlay : LandscapeMaterial;
+            }
+        }
         public Material WaterMaterial;
         public Material FoliageMaterial;
         public Material WaterfallMaterial;

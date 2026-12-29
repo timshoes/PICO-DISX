@@ -38,12 +38,14 @@ namespace DiscGolf.Course
         void OnDisable() { All.Remove(this); }
 
         /// <summary>
-        /// Press the nearest button this ray points at (pinch or trigger with a pointer: the PICO
-        /// emulator, a controller ray, a hand ray). Returns false when it points at none.
+        /// The button this ray points at: a direct hit, or failing that the nearest one within
+        /// <see cref="PointTolerance"/> degrees of the ray (a pointer is hard to hold on a small
+        /// button, especially with a mouse in the emulator). Null when it points at none.
         /// </summary>
-        public static bool PressByRay(Ray ray)
+        static Button Pick(Ray ray, out HoleMenu menu, out Vector3 point)
         {
-            HoleMenu bestMenu = null; Button best = null; float bestT = 4f;
+            menu = null; point = default;
+            Button best = null; float bestT = 4f;
             foreach (var m in All)
                 foreach (var b in m._buttons)
                 {
@@ -61,8 +63,45 @@ namespace DiscGolf.Course
                         if (tMin > tMax) hit = false;
                     }
                     float dist = tMin * b.Root.TransformVector(d).magnitude;
-                    if (hit && dist < bestT) { bestT = dist; best = b; bestMenu = m; }
+                    if (hit && dist < bestT) { bestT = dist; best = b; menu = m; point = ray.origin + ray.direction.normalized * dist; }
                 }
+            if (best != null) return best;
+            float bestAngle = PointTolerance;
+            foreach (var m in All)
+                foreach (var b in m._buttons)
+                {
+                    if (!b.Root.gameObject.activeInHierarchy) continue;
+                    Vector3 to = b.Root.position - ray.origin;
+                    if (to.magnitude > 3f) continue;
+                    float a = Vector3.Angle(ray.direction, to);
+                    if (a < bestAngle) { bestAngle = a; best = b; menu = m; point = b.Root.position; }
+                }
+            return best;
+        }
+
+        /// <summary>Degrees off a button that still count as pointing at it.</summary>
+        public const float PointTolerance = 7f;
+
+        /// <summary>Is this ray on a button? <paramref name="point"/>: where, for the pointer dot.</summary>
+        public static bool Hovering(Ray ray, out Vector3 point) => Pick(ray, out _, out point) != null;
+
+        /// <summary>Is any card or hole button showing within <paramref name="degrees"/> of this ray (show the pointer)?</summary>
+        public static bool NearAny(Ray ray, float degrees)
+        {
+            foreach (var m in All)
+                foreach (var b in m._buttons)
+                    if (b.Root.gameObject.activeInHierarchy && (b.Root.position - ray.origin).magnitude < 3f &&
+                        Vector3.Angle(ray.direction, b.Root.position - ray.origin) < degrees) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Press the button this ray points at (pinch or trigger with a pointer: the PICO emulator,
+        /// a controller ray, a hand ray). Returns false when it points at none.
+        /// </summary>
+        public static bool PressByRay(Ray ray)
+        {
+            var best = Pick(ray, out var bestMenu, out _);
             if (best == null)
             {
                 int shown = 0; foreach (var m in All) foreach (var b in m._buttons) if (b.Root.gameObject.activeInHierarchy) shown++;

@@ -39,7 +39,8 @@ namespace DiscGolf.World
             {
                 var catcher = b;
                 var src = Source(b.gameObject, _chains, false, 3f, 60f, 1f);
-                catcher.Caught += _ => { src.pitch = Random.Range(0.94f, 1.06f); src.Play(); };
+                // Every hit rings, catches and blow-throughs alike; harder hits ring louder.
+                catcher.Rattled += (_, speed) => { src.pitch = Random.Range(0.94f, 1.06f); src.volume = Mathf.Clamp(0.45f + speed * 0.05f, 0.45f, 1f); src.Play(); };
             }
             _hub = ThrowInput.Instance;
             if (_hub != null) _hub.Thrown += OnThrown;

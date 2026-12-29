@@ -44,6 +44,7 @@ Material:
     - _DetailStrength: 0.35
     - _HazeDistance: 1100
     - _Smoothness: 0.1
+    - _ZBias: 0
     m_Colors:
     - _HazeColor: {r: 0.7, g: 0.8, b: 0.92, a: 0.72}
   m_BuildTextureStacks: []

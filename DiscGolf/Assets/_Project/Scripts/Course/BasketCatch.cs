@@ -26,6 +26,10 @@ namespace DiscGolf.Course
         public float TrayHeight = 0.61f;
 
         public event System.Action<DiscFlight> Caught;
+        /// <summary>A disc hit the chains (caught or blown through), at this speed (m/s).</summary>
+        public event System.Action<DiscFlight, float> Rattled;
+
+        void Awake() { if (GetComponent<BasketChains>() == null) gameObject.AddComponent<BasketChains>(); }
 
         readonly Dictionary<DiscFlight, Vector3> _last = new Dictionary<DiscFlight, Vector3>();
         readonly List<DiscFlight> _gone = new List<DiscFlight>();
@@ -73,6 +77,7 @@ namespace DiscGolf.Course
                         disc.Slow(BlowThroughKeep);
                         _blown.Add(disc);
                         Debug.Log($"[DISX] Chains: blow-through at {speed:0.0} m/s");
+                        Rattled?.Invoke(disc, speed);
                     }
                     else
                     {
@@ -117,6 +122,7 @@ namespace DiscGolf.Course
             disc.Catch(rest, rot);
             Debug.Log($"[DISX] Chains: caught at {speed:0.0} m/s");
             Caught?.Invoke(disc);
+            Rattled?.Invoke(disc, speed);
         }
     }
 }

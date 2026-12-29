@@ -247,7 +247,7 @@ namespace DiscGolf.EditorTools
             camGo.tag = "MainCamera";
             camGo.transform.SetParent(offset.transform, false);
             var cam = camGo.AddComponent<Camera>();
-            cam.nearClipPlane = 0.05f;
+            cam.nearClipPlane = 0.1f;   // twice the depth precision of 0.05 m over the long views (no flicker on flat things)
             cam.farClipPlane = 3500f;
             cam.clearFlags = CameraClearFlags.Skybox;
             camGo.AddComponent<AudioListener>();
@@ -353,6 +353,7 @@ namespace DiscGolf.EditorTools
             hole.Basket = basket;
             hole.Island = island.transform;
             hole.Catch = basket.GetComponent<BasketCatch>();
+            hole.GlowMaterial = Mat("Glow", Shader.Find("DiscGolf/Glow"), Color.white, 0f);
 
             hole.Trees = courseTrees.ToArray();
             hole.IslandRadius = 300f;

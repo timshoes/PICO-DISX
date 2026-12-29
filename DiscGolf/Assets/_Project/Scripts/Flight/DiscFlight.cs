@@ -161,11 +161,28 @@ namespace DiscGolf.Flight
 
         void ApplyAerodynamics(float dt)
         {
-            Vector3 air = _rb.linearVelocity - Wind;
+            Vector3 f = Aero(Spec, _rb.linearVelocity, transform.rotation, _spinRps, dt, out var roll);
+            _rb.AddForce(f, ForceMode.Force);
+            if (roll != Quaternion.identity) _rb.MoveRotation(roll * _rb.rotation);
+        }
+
+        public const float Mass = 0.175f;
+
+        /// <summary>
+        /// The flight model, shared with <see cref="FlightPredict"/> so the aim line shows what the
+        /// disc will really do: the air force on the disc (N) and the roll it makes this step (turn
+        /// and fade, about the flight path).
+        /// </summary>
+        public static Vector3 Aero(DiscSpec spec, Vector3 velocity, Quaternion rotation, float spinRps, float dt, out Quaternion roll)
+        {
+            roll = Quaternion.identity;
+            Vector3 air = velocity - Wind;
             float speed = air.magnitude;
-            if (speed < 0.1f) return;
+            if (speed < 0.1f) return Vector3.zero;
             Vector3 vDir = air / speed;
-            Vector3 n = transform.up;
+            Vector3 n = rotation * Vector3.up;
+            var Spec = spec;
+            float _spinRps = spinRps;
 
             float alpha = -Mathf.Asin(Mathf.Clamp(Vector3.Dot(vDir, n), -1f, 1f));
             float glideScale = 0.55f + Spec.Glide * 0.09f;
@@ -176,7 +193,6 @@ namespace DiscGolf.Flight
 
             Vector3 liftDir = Vector3.ProjectOnPlane(n, vDir);
             if (liftDir.sqrMagnitude > 1e-6f) liftDir.Normalize();
-            _rb.AddForce(liftDir * (q * cl) - vDir * (q * cd), ForceMode.Force);
 
             // Turn and fade as a roll about the flight path.
             float designSpeed = 8f + Spec.Speed * 1.6f;          // speed at which the disc flies "straight"
@@ -185,11 +201,8 @@ namespace DiscGolf.Flight
             float lowSpeed = Mathf.Clamp01((0.75f - s) / 0.5f);   // late, slow part of the flight
             float rollRate = Spec.Turn * 14f * highSpeed + Spec.Fade * 16f * lowSpeed; // deg/s, + = right side up
             float spinSign = _spinRps >= 0f ? 1f : -1f;
-            if (Mathf.Abs(rollRate) > 0.01f)
-            {
-                Quaternion roll = Quaternion.AngleAxis(rollRate * spinSign * dt, vDir);
-                _rb.MoveRotation(roll * _rb.rotation);
-            }
+            if (Mathf.Abs(rollRate) > 0.01f) roll = Quaternion.AngleAxis(rollRate * spinSign * dt, vDir);
+            return liftDir * (q * cl) - vDir * (q * cd);
         }
 
         void OnCollisionEnter(Collision collision)
