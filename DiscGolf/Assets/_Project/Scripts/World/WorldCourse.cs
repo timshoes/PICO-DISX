@@ -481,7 +481,7 @@ namespace DiscGolf.World
             var to = new Vector3(Vector2.Lerp(lip, riverAtK, 0.6f).x, -0.5f, Vector2.Lerp(lip, riverAtK, 0.6f).y);
             LocalFall(parent, from, to, 4.2f, h.Number);
             var block = Recipe.Granite * 0.86f + new Color(0.01f, 0.04f, 0.01f);
-            Place("Fall Rock", parent, Own(Shapes.Boulder(rnd.Next(), block)), Ground(k, 0.6f), (float)rnd.NextDouble() * 360f, new Vector3(13f, 15f, 11f), true);
+            Place("Fall Rock", parent, Own(Shapes.Boulder(rnd.Next(), block, 4)), Ground(k, 0.6f), (float)rnd.NextDouble() * 360f, new Vector3(13f, 15f, 11f), true);
             // Mossy boulders along both banks, off the lane.
             var mossy = Recipe.Granite * 0.75f + new Color(0.02f, 0.10f, 0.02f);
             for (int i = 0; i < 22; i++)

@@ -103,7 +103,7 @@ namespace DiscGolf.World
         public static Mesh Arch(int seed, float span, float depth, Color sandstone, bool ring = false)
         {
             var rnd = new System.Random(seed);
-            const int along = 40, around = 14;
+            const int along = 96, around = 30;
             float nseed = (float)rnd.NextDouble() * 100f;
             float lean = ((float)rnd.NextDouble() - 0.5f) * 0.3f;
             var verts = new List<Vector3>(); var cols = new List<Color>(); var tris = new List<int>();
@@ -143,9 +143,7 @@ namespace DiscGolf.World
                     int a = i * (around + 1) + j, b = a + 1, c = a + around + 1, d = c + 1;
                     tris.Add(a); tris.Add(b); tris.Add(c); tris.Add(b); tris.Add(d); tris.Add(c);
                 }
-            var mesh = new Mesh { name = depth > 2f ? "Tunnel " + seed : "Arch " + seed };
-            mesh.SetVertices(verts); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals(); mesh.RecalculateBounds();
+            var mesh = FinishRock(depth > 2f ? "Tunnel " + seed : "Arch " + seed, verts, cols, tris, Stone.Sandstone, span * 0.9f, seed);
             return Tag(mesh, false, _ => Sandstone);
         }
 
@@ -370,7 +368,7 @@ namespace DiscGolf.World
             float R() => (float)rnd.NextDouble();
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             float height = 7f + R() * 12f, r = 1.3f + R() * 1.5f;
-            const int sides = 30, rings = 46;
+            const int sides = 40, rings = 64;
             float ox = R() * 30f, oz = R() * 30f, ph1 = R() * 6.3f, ph2 = R() * 6.3f;
             float lobe2 = 0.10f + R() * 0.14f, lobe3 = 0.05f + R() * 0.10f;
             float capFrom = 0.91f + R() * 0.04f, capWide = 0.72f + R() * 0.3f;
@@ -426,7 +424,7 @@ namespace DiscGolf.World
             Vector3 mid = Vector3.zero; for (int s = 0; s < sides; s++) mid += v[top + s]; mid /= sides;
             v.Add(mid + Vector3.up * 0.05f); c.Add(cap);
             for (int s = 0; s < sides; s++) { t.Add(centre); t.Add(top + s + 1); t.Add(top + s); }
-            return Tag(Finish("Hoodoo " + seed, v, c, t, 0f), false, _ => Sandstone);
+            return Tag(FinishRock("Hoodoo " + seed, v, c, t, Stone.Sandstone, r * 1.3f, seed, 0.7f), false, _ => Sandstone);
         }
 
         /// <summary>
@@ -573,28 +571,33 @@ namespace DiscGolf.World
 
         static Mesh s_Sphere;
 
-        /// <summary>A weathered granite boulder: a lumpy, flattened sphere with lighter tops.</summary>
-        public static Mesh Boulder(int seed, Color granite)
+        /// <summary>
+        /// A boulder: a lumpy, flattened form broken by the rock generator into flat faces and
+        /// edges. Granite by default; a red-led colour makes it sandstone. <paramref name="levels"/>
+        /// sets how fine it is (3 for the usual rocks, 4 for big ones seen close).
+        /// </summary>
+        public static Mesh Boulder(int seed, Color granite, int levels = 3)
         {
             var rnd = new System.Random(seed);
-            if (s_Sphere == null) s_Sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
-            var v = s_Sphere.vertices;
-            var cols = new Color[v.Length];
+            var v = new List<Vector3>(); var t = new List<int>();
+            IcoSphere(Mathf.Clamp(levels, 2, 4), v, t);
+            var c = new List<Color>(v.Count);
             float ox = (float)rnd.NextDouble() * 50f, oz = (float)rnd.NextDouble() * 50f;
             Vector3 squash = new Vector3(1f + (float)rnd.NextDouble() * 0.5f, 0.6f + (float)rnd.NextDouble() * 0.3f, 1f);
-            for (int i = 0; i < v.Length; i++)
+            bool sand = granite.r > granite.b * 1.4f;
+            for (int i = 0; i < v.Count; i++)
             {
-                Vector3 d = v[i].normalized;
+                Vector3 d = v[i];
                 float n = Mathf.PerlinNoise(d.x * 1.6f + ox, d.y * 1.6f + d.z * 1.3f + oz) * 0.7f + Mathf.PerlinNoise(d.x * 4f + oz, d.z * 4f + ox) * 0.3f;
-                v[i] = Vector3.Scale(d * (0.5f + (n - 0.5f) * 0.5f), squash);
-                float g = 0.85f + n * 0.25f;
-                Color c = granite * g; c.a = Mathf.Clamp01(0.5f + d.y * 0.5f);
-                cols[i] = c;
+                // A flatter underside, sitting into the ground.
+                Vector3 p = d * (0.5f + (n - 0.5f) * 0.45f);
+                if (p.y < -0.25f) p.y = -0.25f + (p.y + 0.25f) * 0.3f;
+                v[i] = Vector3.Scale(p, squash);
+                Color col = granite * (0.85f + n * 0.25f); col.a = Mathf.Clamp01(0.5f + d.y * 0.5f);
+                c.Add(col);
             }
-            var m = new Mesh { name = "Boulder " + seed };
-            m.vertices = v; m.triangles = s_Sphere.triangles; m.colors = cols;
-            m.RecalculateNormals(); m.RecalculateBounds();
-            return Tag(m, false, c => c.g > Mathf.Max(c.r, c.b) * 1.04f ? MossyRock : Granite);
+            var m = FinishRock("Boulder " + seed, v, c, t, sand ? Stone.Sandstone : Stone.Granite, 1f, seed);
+            return Tag(m, false, col => col.g > Mathf.Max(col.r, col.b) * 1.04f ? MossyRock : sand ? Sandstone : Granite);
         }
     }
 }
