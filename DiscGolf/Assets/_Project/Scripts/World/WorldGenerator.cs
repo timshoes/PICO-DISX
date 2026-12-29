@@ -590,6 +590,7 @@ namespace DiscGolf.World
             // near group's distant level of detail) the solid pines stand in.
             var real = new Mesh[Mathf.Max(1, NearTreeVariants)];
             for (int i = 0; i < real.Length; i++) real[i] = Own(Shapes.ConiferReal(Recipe.Seed * 37 + i, 0.85f + 0.3f * (i % 3) / 2f));
+            Debug.Log($"[DISX] Near conifer: {real[0].triangles.Length / 3} triangles each, {real.Length} kinds");
             var near = new Dictionary<Vector2Int, (List<CombineInstance> bark, List<CombineInstance> leaves, List<CombineInstance> solid)>();
             var trunks = new GameObject("Tree trunks").transform; trunks.SetParent(parent, false);
             var combine = new List<CombineInstance>();

@@ -79,6 +79,29 @@ namespace DiscGolf.World
             return m;
         }
 
+        /// <summary>How many needle sprays per metre of conifer limb (1 full; lower on light headsets).</summary>
+        public static float ConiferDetail = 1f;
+
+        /// <summary>A thin four-sided limb of bark from a to b, tapering; it never moves in the wind.</summary>
+        static void Limb(List<Vector3> v, List<Color> c, List<int> t, Vector3 a, Vector3 b, float r0, float r1, Color col)
+        {
+            Vector3 d = (b - a).normalized;
+            Vector3 s1 = Across(d, 0f), s2 = Vector3.Cross(d, s1).normalized;
+            int i0 = v.Count;
+            for (int k = 0; k < 4; k++)
+            {
+                float ang = k * Mathf.PI * 0.5f;
+                Vector3 o = s1 * Mathf.Cos(ang) + s2 * Mathf.Sin(ang);
+                v.Add(a + o * r0); c.Add(col);
+                v.Add(b + o * r1); c.Add(col * 0.9f);
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                int p0 = i0 + k * 2, p1 = i0 + ((k + 1) % 4) * 2;
+                t.Add(p0); t.Add(p0 + 1); t.Add(p1 + 1); t.Add(p0); t.Add(p1 + 1); t.Add(p1);
+            }
+        }
+
         /// <summary>A unit vector perpendicular to d, rolled by deg around d from the horizontal.</summary>
         static Vector3 Across(Vector3 d, float rollDeg)
         {
@@ -101,13 +124,6 @@ namespace DiscGolf.World
             var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
             Color bark = new Color(0.36f, 0.26f, 0.19f, 0.6f);
             Cone(v, c, t, 0f, 0.26f * Mathf.Sqrt(sizeScale) + R() * 0.06f, 0.04f, height * 0.97f, 8, bark, bark * 0.85f, 0f, rnd);
-            var trunk = new Mesh { name = "Bark" };
-            trunk.SetVertices(v); trunk.SetColors(c); trunk.SetTriangles(t, 0); trunk.RecalculateNormals();
-            Tag(trunk, true, _ => Bark);
-            var sway = new Vector2[v.Count];
-            // No sway on the trunk: wind moves needles, not a 12 m fir.
-            trunk.uv2 = sway;
-
             var cards = new Cards
             {
                 NormalAt = p => (p - new Vector3(0f, p.y - 1.0f, 0f) + Vector3.up * 0.3f).normalized,
@@ -135,16 +151,28 @@ namespace DiscGolf.World
                     float shade = 0.85f + 0.3f * R();
                     Color cb = baseTint * shade; cb.a = 0.15f + 0.25f * f;
                     Color ct = tipTint * shade; ct.a = 1f;
-                    float roll = (R() - 0.5f) * 30f;
-                    cards.Add(b, d, Across(d, roll), len * 1.05f, len * 0.62f, FirSpray, cb, ct, 0.025f);
-                    cards.Add(b + Vector3.up * 0.05f, (d + Vector3.down * 0.15f).normalized, Across(d, roll + 70f + R() * 30f), len * 0.9f, len * 0.45f, FirSpray, cb, ct, 0.02f);
-                    if (len > 1.5f)
+                    // A woody limb out from the trunk, sagging a little, with needle sprays along it
+                    // (alternate sides, angled forward) and one at the tip: twigs and sprays, not one
+                    // big card. ConiferDetail sets the sprays per metre (fewer on Quest 2).
+                    Vector3 sag = Vector3.down * len * 0.12f;
+                    Limb(v, c, t, b, b + d * len * 0.95f + sag, 0.032f * Mathf.Sqrt(sizeScale) * (1.1f - f * 0.6f), 0.006f, bark * 0.8f);
+                    int m = Mathf.Clamp(Mathf.RoundToInt(len / (0.38f / ConiferDetail)), 1, 10);
+                    for (int s2 = 0; s2 < m; s2++)
                     {
-                        // A side spray from part-way along, angled away: fuller, less flat branches.
-                        Vector3 mid = b + d * len * (0.35f + 0.2f * R());
-                        Vector3 d2 = (Quaternion.AngleAxis((R() < 0.5f ? -1f : 1f) * (30f + R() * 25f), Vector3.up) * d + Vector3.down * 0.1f).normalized;
-                        cards.Add(mid, d2, Across(d2, (R() - 0.5f) * 40f), len * 0.6f, len * 0.5f, FirSpray, Color.Lerp(cb, ct, 0.4f), ct, 0.03f);
+                        float u = (s2 + 0.6f) / (m + 0.4f);
+                        Vector3 at = b + d * len * 0.95f * u + sag * u * u;
+                        float sideSign = s2 % 2 == 0 ? 1f : -1f;
+                        Vector3 sd = (Quaternion.AngleAxis(sideSign * (38f + R() * 22f), Vector3.up) * d + Vector3.down * (0.08f + 0.15f * R())).normalized;
+                        float sl = (1.0f + 0.5f * R()) * (1f - 0.35f * u) * Mathf.Sqrt(sizeScale) * (1.2f - f * 0.4f);
+                        int tile = R() < 0.3f ? SequoiaSpray : FirSpray;
+                        Color cs = Color.Lerp(cb, ct, 0.25f + 0.5f * u); cs.a = 0.3f + 0.5f * u;
+                        { float rl = (R() - 0.5f) * 50f; cards.Add(at - sd * 0.1f, sd, Across(sd, rl), sl, sl * 0.7f, tile, cs, ct, 0.03f); if (ConiferDetail > 0.8f && R() < 0.6f) cards.Add(at - sd * 0.1f, (sd + Vector3.down * 0.2f).normalized, Across(sd, rl + 75f), sl * 0.85f, sl * 0.55f, FirSpray, cs, ct, 0.03f); }
                     }
+                    float tl = (1.1f + 0.4f * R()) * Mathf.Sqrt(sizeScale);
+                    Vector3 tipAt = b + d * len * 0.9f + sag;
+                    cards.Add(tipAt, (d + Vector3.down * 0.1f).normalized, Across(d, (R() - 0.5f) * 30f), tl, tl * 0.6f, FirSpray, Color.Lerp(cb, ct, 0.6f), ct, 0.035f);
+                    if (R() < 0.5f * ConiferDetail)
+                        cards.Add(tipAt - d * 0.2f, (d + Vector3.up * 0.25f).normalized, Across(d, 80f + (R() - 0.5f) * 40f), tl * 0.8f, tl * 0.5f, FirSpray, Color.Lerp(cb, ct, 0.5f), ct, 0.035f);
                 }
             }
             // The leader: a few upright sprays at the very top.
@@ -155,6 +183,12 @@ namespace DiscGolf.World
                 Vector3 d = (Vector3.up * 3f + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a))).normalized;
                 cards.Add(new Vector3(0f, height - 1.1f, 0f), d, Across(d, k * 60f), 1.3f, 0.7f, FirSpray, lb, lt, 0.03f);
             }
+            var trunk = new Mesh { name = "Bark" };
+            if (v.Count > 65000) trunk.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            trunk.SetVertices(v); trunk.SetColors(c); trunk.SetTriangles(t, 0); trunk.RecalculateNormals();
+            Tag(trunk, true, _ => Bark);
+            // No sway on the trunk or limbs: wind moves needles, not a 12 m fir.
+            trunk.uv2 = new Vector2[v.Count];
             return Join("Conifer " + seed, trunk, cards.ToMesh("Needles"));
         }
 

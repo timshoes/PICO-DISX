@@ -168,19 +168,21 @@ namespace DiscGolf.World
             float height = 72f + R() * 20f;   // giant sequoias: 70 to 90 m, the largest trees on Earth
             trunkRadius = 3.8f + R() * 1.2f;
             bool tunnel = tunnelWidth > 0f;
-            int sides = tunnel ? 36 : 18;
+            int sides = tunnel ? 36 : 64;
             const int rings = 14;
             float ox = R() * 20f;
             // Ring heights: the usual taper; a tunnel tree first gets close rings up the tunnel.
             var ys = new List<float>();
             if (tunnel) for (int k = 0; k <= 5; k++) ys.Add(tunnelHeight * k / 5f);
+            else foreach (float yb in new[] { 0f, 0.5f, 1.1f, 1.9f, 2.9f, 4.2f }) ys.Add(yb);   // close rings over the flared roots
             for (int k = 0; k <= rings; k++)
             {
                 float yk = Mathf.Pow(k / (float)rings, 1.2f) * height * 0.82f;
-                if (!tunnel || yk > tunnelHeight + 1.2f) ys.Add(yk);
+                if (tunnel ? yk > tunnelHeight + 1.2f : yk > 5.4f) ys.Add(yk);
             }
             float hw = tunnelWidth * 0.5f;
             int tunnelRings = tunnel ? 6 : 0;   // rings 0 to 5 are cut by the tunnel
+            int roots = 5 + rnd.Next(3); float rootPhase = R() * 6.3f;
             for (int k = 0; k < ys.Count; k++)
             {
                 float y = ys[k];
@@ -190,8 +192,17 @@ namespace DiscGolf.World
                 for (int s = 0; s <= sides; s++)
                 {
                     float a = s / (float)sides * Mathf.PI * 2f;
-                    // Deep vertical fluting of the bark.
-                    float flute = 1f + 0.07f * Mathf.Sin(a * 9f + ox) + 0.04f * Mathf.Sin(a * 23f + ox * 2f);
+                    // Deep vertical furrows: sharp-bottomed grooves between rounded ridges, wandering a
+                    // little up the trunk; and at the foot, flared roots that spread into the ground.
+                    float wan = Mathf.Sin(y * 0.11f + ox) * 0.35f;
+                    float groove = 1f - Mathf.Abs(Mathf.Sin((a + wan * 0.2f) * 9f + ox)), groove2 = 1f - Mathf.Abs(Mathf.Sin((a - wan * 0.1f) * 16f + ox * 2f));
+                    float furrow = Mathf.Pow(groove, 3f) * 0.6f + Mathf.Pow(groove2, 4f) * 0.4f;
+                    float flute = 1f - 0.15f * furrow + 0.02f * Mathf.Sin(a * 5f + ox);
+                    if (!tunnel)
+                    {
+                        float lobe = Mathf.Pow(Mathf.Max(0f, Mathf.Cos((a - rootPhase) * roots * 0.5f)), 6f);
+                        flute += lobe * 0.9f * Mathf.Exp(-y / 1.8f) * (0.8f + 0.4f * Mathf.PerlinNoise(a * 3f, ox));
+                    }
                     var pv = new Vector3(Mathf.Cos(a) * rr * flute, y, Mathf.Sin(a) * rr * flute);
                     // In the tunnel the trunk splits in two: each point inside the tunnel moves out to
                     // its wall, so each half is closed by a flat face of bark.
@@ -199,7 +210,8 @@ namespace DiscGolf.World
                     v.Add(pv);
                     float stripe = Mathf.PerlinNoise(a * 6f + ox, y * 0.08f);
                     Color bark = Color.Lerp(new Color(0.42f, 0.18f, 0.09f), new Color(0.66f, 0.33f, 0.17f), stripe);
-                    bark.a = Mathf.Lerp(0.45f, 0.9f, Mathf.Clamp01(y / 6f)) * (0.85f + 0.15f * flute);
+                    bark *= 1f - 0.55f * furrow;   // furrows in shade and darker bark
+                    bark.a = Mathf.Lerp(0.45f, 0.9f, Mathf.Clamp01(y / 6f)) * (1f - 0.35f * furrow);
                     c.Add(bark);
                 }
             }
