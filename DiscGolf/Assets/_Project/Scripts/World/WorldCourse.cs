@@ -906,21 +906,56 @@ namespace DiscGolf.World
         void LocalFall(Transform parent, Vector3 from, Vector3 to, float width, int index, bool rainbow = true)
         {
             Vector3 flat = to - from; flat.y = 0f;
-            Vector3 across = Vector3.Cross(Vector3.up, flat.normalized) * width * 0.5f;
+            Vector3 side = Vector3.Cross(Vector3.up, flat.normalized);
+            Vector3 across = side * width * 0.5f;
             var verts = new List<Vector3>(); var uvs = new List<Vector2>(); var tris = new List<int>();
+            var fr = new System.Random(Recipe.Seed * 7919 + index * 131);
+            float FR() => (float)fr.NextDouble();
+            // The water breaks over rock: rocks stand in the lip and split it into strands of
+            // different widths, each finding its own way down, bulging over a ledge part way.
+            int strands = 3 + fr.Next(2);
+            var edges = new List<float> { -1f };
+            for (int k = 1; k < strands; k++) edges.Add(-1f + 2f * (k + (FR() - 0.5f) * 0.5f) / strands);
+            edges.Add(1f);
+            var mossyRock = Recipe.Granite * 0.72f + new Color(0.01f, 0.07f, 0.02f);
             const int steps = 14;
-            float v = 0f; Vector3 last = from;
-            for (int s = 0; s <= steps; s++)
+            for (int k = 0; k < strands; k++)
             {
-                float f = s / (float)steps;
-                // Water leaves the lip moving outward, then falls: a parabola.
-                Vector3 p = from + flat * Mathf.Sqrt(f) + Vector3.up * ((to.y - from.y) * f * f);
-                if (s > 0) v += Vector3.Distance(p, last);
-                last = p;
-                float wv = Mathf.Lerp(0.8f, 1.25f, f);
-                verts.Add(p + across * wv); uvs.Add(new Vector2(0f, v / 12f));
-                verts.Add(p - across * wv); uvs.Add(new Vector2(1f, v / 12f));
-                if (s > 0) { int a = s * 2; tris.AddRange(new[] { a - 2, a, a - 1, a - 1, a, a + 1 }); }
+                float gapL = k == 0 ? 0f : 0.10f + 0.12f * FR(), gapR = k == strands - 1 ? 0f : 0.10f + 0.12f * FR();
+                float a0 = edges[k] + gapL, a1 = edges[k + 1] - gapR;
+                if (a1 - a0 < 0.08f) continue;
+                float lag = FR() * 0.12f, ledge = 0.35f + 0.3f * FR(), bulge = 0.25f + 0.35f * FR(), drift = (FR() - 0.5f) * 0.25f;
+                int b0 = verts.Count; float v = FR() * 3f; Vector3 last = from;
+                for (int s = 0; s <= steps; s++)
+                {
+                    float f = s / (float)steps;
+                    // Water leaves the lip moving outward, then falls: a parabola, kicked out where it
+                    // strikes a ledge on the way down.
+                    float ff = Mathf.Clamp01(f * (1f + lag) - lag * 0.5f);
+                    Vector3 p = from + flat * Mathf.Sqrt(ff) + Vector3.up * ((to.y - from.y) * ff * ff);
+                    p += flat.normalized * bulge * Mathf.Exp(-Mathf.Pow((f - ledge) / 0.12f, 2f));
+                    p += side * drift * width * f;
+                    if (s > 0) v += Vector3.Distance(p, last);
+                    last = p;
+                    float wv = Mathf.Lerp(0.8f, 1.25f, f);
+                    verts.Add(p + across * (a1 * wv)); uvs.Add(new Vector2(0f, v / 12f));
+                    verts.Add(p + across * (a0 * wv)); uvs.Add(new Vector2(1f, v / 12f));
+                    if (s > 0) { int a = b0 + s * 2; tris.AddRange(new[] { a - 2, a, a - 1, a - 1, a, a + 1 }); }
+                }
+                // The rock that splits this strand from the next.
+                if (k < strands - 1)
+                {
+                    float mid = (a1 + edges[k + 1] + gapR) * 0.5f, rs = 0.7f + 0.6f * FR();
+                    Vector3 at = from + across * mid + flat.normalized * 0.2f - Vector3.up * rs * 0.3f;
+                    Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.2f, rs, rs * 1.1f), false);
+                }
+            }
+            // White water breaking on rocks at the foot.
+            for (int k = 0; k < 3; k++)
+            {
+                float rs = 0.6f + 0.7f * FR();
+                Vector3 at = to + across * ((FR() - 0.5f) * 1.6f) - flat.normalized * (0.4f + FR()) - Vector3.up * rs * 0.25f;
+                Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.3f, rs * 0.8f, rs), false);
             }
             var mesh = Own(new Mesh { name = "Fall " + index });
             mesh.SetVertices(verts); mesh.SetUVs(0, uvs); mesh.SetTriangles(tris, 0);

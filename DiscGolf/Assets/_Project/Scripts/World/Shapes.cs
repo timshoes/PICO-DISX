@@ -27,8 +27,14 @@ namespace DiscGolf.World
                 float r = Mathf.Lerp(widest, 0.45f, Mathf.Pow(f, 0.9f)) * (0.8f + 0.4f * R());
                 float h = Mathf.Lerp(2.3f, 1.6f, f);
                 float g = R() * 0.04f;
-                Color low = new Color(0.05f + g + hue * 0.4f, 0.15f + g + hue, 0.08f + blue, 0.35f);
-                Color high = new Color(0.12f + g + hue * 0.5f, 0.29f + g + hue, 0.14f + blue, 1f);
+                // The same greens as the branch-and-needle trees (ShapesFoliage.ConiferReal), seen from
+                // afar: shaded inside, lit sprays at the tips, so a tree keeps its colour as it changes.
+                float mix = Mathf.Clamp01(hue * 20f);
+                Color baseTint = Color.Lerp(new Color(0.21f, 0.32f, 0.23f), new Color(0.27f, 0.33f, 0.17f), mix);
+                Color tipTint = Color.Lerp(new Color(0.38f, 0.52f, 0.37f), new Color(0.46f, 0.54f, 0.27f), mix);
+                Color low = baseTint * (0.5f + g * 3f); low.a = 0.35f;
+                Color high = Color.Lerp(baseTint, tipTint, 0.55f + g * 4f) * 0.95f; high.a = 1f;
+                low.b += blue * 0.5f; high.b += blue * 0.5f;
                 // A dense inner cone, then drooping branch fans that break the outline, so the tree has
                 // a ragged silhouette with gaps instead of reading as stacked skirts.
                 Cone(verts, cols, tris, baseY + h * 0.15f, r * 0.62f, 0.05f, h * 0.9f, 9, low, high, 0.35f, rnd);

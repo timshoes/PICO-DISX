@@ -472,19 +472,38 @@ namespace DiscGolf.World
 
         static Mesh Squirrel()
         {
+            // A red squirrel sitting up: haunches, a slim chest, forepaws held together, a pointed
+            // head with tufted ears and a bright eye, and a full tail curled up the back, paler at
+            // the edges. About 30 cm to the tip of the tail, so it reads from a few metres away.
             var v = new List<Vector3>(); var n = new List<Vector3>(); var c = new List<Color>(); var uv = new List<Vector2>(); var t = new List<int>();
-            var fur = new Color(0.44f, 0.25f, 0.12f); var pale = new Color(0.82f, 0.74f, 0.62f);
-            Blob(v, n, c, uv, t, new Vector3(0f, 0.08f, 0f), new Vector3(0.045f, 0.075f, 0.05f), fur);
-            Blob(v, n, c, uv, t, new Vector3(0f, 0.08f, 0.03f), new Vector3(0.03f, 0.055f, 0.03f), pale, 6, 4);
-            Blob(v, n, c, uv, t, new Vector3(0f, 0.165f, 0.02f), new Vector3(0.032f, 0.032f, 0.038f), fur);
+            var fur = new Color(0.50f, 0.27f, 0.12f); var dark = new Color(0.30f, 0.16f, 0.08f); var pale = new Color(0.86f, 0.78f, 0.64f);
+            void B(float x, float y, float z, float rx, float ry, float rz, Color col, int seg = 7, int rings = 5) =>
+                Blob(v, n, c, uv, t, new Vector3(x, y, z) * 1.15f, new Vector3(rx, ry, rz) * 1.15f, col, seg, rings);
+            B(0f, 0.045f, -0.01f, 0.05f, 0.045f, 0.055f, fur);                 // haunches
+            B(0f, 0.10f, 0.012f, 0.036f, 0.058f, 0.038f, fur);                  // body, leaning forward
+            B(0f, 0.098f, 0.036f, 0.024f, 0.046f, 0.016f, pale, 6, 4);          // white chest
+            B(0f, 0.165f, 0.03f, 0.028f, 0.027f, 0.032f, fur);                  // head
+            B(0f, 0.158f, 0.06f, 0.014f, 0.013f, 0.02f, fur, 6, 4);             // snout
+            B(0f, 0.160f, 0.079f, 0.005f, 0.004f, 0.004f, dark, 4, 3);          // nose
             for (int sd = -1; sd <= 1; sd += 2)
             {
-                Blob(v, n, c, uv, t, new Vector3(sd * 0.018f, 0.198f, 0.01f), new Vector3(0.008f, 0.016f, 0.006f), fur, 4, 3);
-                Blob(v, n, c, uv, t, new Vector3(sd * 0.02f, 0.172f, 0.047f), new Vector3(0.006f, 0.006f, 0.006f), new Color(0.03f, 0.03f, 0.03f), 4, 3);
+                B(sd * 0.016f, 0.193f, 0.022f, 0.007f, 0.017f, 0.005f, fur, 4, 3);        // ear
+                B(sd * 0.017f, 0.212f, 0.021f, 0.004f, 0.009f, 0.004f, dark, 4, 3);       // tuft
+                B(sd * 0.019f, 0.170f, 0.048f, 0.0065f, 0.0075f, 0.005f, new Color(0.02f, 0.02f, 0.02f), 5, 4);   // eye
+                B(sd * 0.021f, 0.173f, 0.051f, 0.0018f, 0.0018f, 0.0015f, new Color(0.9f, 0.9f, 0.9f), 3, 2);     // catchlight
+                B(sd * 0.012f, 0.118f, 0.05f, 0.008f, 0.012f, 0.009f, fur, 4, 3);         // forepaw held up
+                B(sd * 0.032f, 0.012f, 0.03f, 0.012f, 0.008f, 0.028f, dark, 5, 3);        // hind foot
             }
-            // The tail: a bushy curl up the back.
-            var tail = new[] { new Vector4(0f, 0.03f, -0.07f, 0.03f), new Vector4(0f, 0.08f, -0.10f, 0.04f), new Vector4(0f, 0.15f, -0.10f, 0.045f), new Vector4(0f, 0.21f, -0.08f, 0.04f), new Vector4(0f, 0.245f, -0.045f, 0.03f) };
-            foreach (var s in tail) Blob(v, n, c, uv, t, new Vector3(s.x, s.y, s.z), new Vector3(s.w * 0.9f, s.w * 1.1f, s.w), fur * 1.1f);
+            // The tail: a bushy S curling up the back and over, tapering, paler at the rim.
+            const int segs = 10;
+            for (int i = 0; i <= segs; i++)
+            {
+                float f = i / (float)segs, a = f * 2.6f;
+                float y = 0.02f + 0.24f * Mathf.Sin(f * 1.45f), z = -0.065f - 0.055f * Mathf.Sin(a) + 0.06f * f * f;
+                float r = Mathf.Lerp(0.024f, 0.042f, Mathf.Sin(f * 2.4f)) * (1f - 0.35f * f * f);
+                B(0f, y, z, r * 1.15f, r * 1.05f, r, Color.Lerp(fur * 1.05f, pale, 0.15f + 0.2f * f), 7, 5);
+                B(0f, y, z, r * 0.62f, r * 0.62f, r * 0.95f, dark * 1.1f, 6, 4);
+            }
             return Make("Squirrel", v, n, c, uv, t);
         }
     }

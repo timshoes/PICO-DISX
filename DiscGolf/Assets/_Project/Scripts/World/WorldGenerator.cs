@@ -173,6 +173,13 @@ namespace DiscGolf.World
             float h = (Fbm(x * 0.008f, z * 0.008f) - 0.5f) * r.Rolling + (Fbm(x * 0.035f, z * 0.035f) - 0.5f) * 1.6f;
             float lane = Lane(x, z);
             h *= 1f - lane;
+            // A gentle roll along the fairways, long and low, so a throw reads the ground; tees and
+            // greens stay level.
+            if (HasCourse && lane > 0f)
+            {
+                float roll = Mathf.Clamp(r.FairwayRoll, 0f, 2.5f);
+                h += lane * (1f - Pad(x, z)) * roll * (Fbm(x * 0.022f + 11f, z * 0.022f + 5f, 2) - 0.5f) * 2.5f;
+            }
             // Granite on the left in separate domes and walls with gaps between them, lower bluffs on
             // the right, and nothing closing the far end or behind you: the valley opens out to the
             // horizon, so it never feels like a ring of mountains.

@@ -24,6 +24,8 @@ namespace DiscGolf.World
         public float ValleyLength = 640f;
         [Tooltip("How much the meadows roll, m.")]
         public float Rolling = 7f;
+        [Tooltip("How much the fairways themselves rise and fall between tee and basket, m (tees and greens stay level). Clamped 0 to 2.5.")]
+        public float FairwayRoll = 1.4f;
 
         [Header("Water")]
         [Tooltip("Sideways position of the river from the middle of the valley, m (0 = no river).")]

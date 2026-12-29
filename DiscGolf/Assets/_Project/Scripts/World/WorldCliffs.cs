@@ -69,6 +69,14 @@ namespace DiscGolf.World
             float mesa = Smooth(0.25f, 0.5f, Mesa(x, z));
             float z1 = Mathf.Max(left, Mathf.Max(right, mesa));
             if (HasCourse && z1 > 0f && Course.Nearest(x, z, out float d, out _) != null && d < 30f) z1 *= Smooth(14f, 30f, d);
+            // The granite knoll behind a falls green and the rock a pool's fall pours from: a light
+            // skin of jointed blocks on their steep faces, so they read as stone, not sand hills.
+            if (HasCourse)
+                foreach (var h in Course.Holes)
+                {
+                    if (h.Area == Area.Falls) z1 = Mathf.Max(z1, 0.3f * (1f - Smooth(13f, 17f, Vector2.Distance(new Vector2(x, z), FallsKnoll(h)))));
+                    else if (h.Area == Area.Pool) z1 = Mathf.Max(z1, 0.25f * (1f - Smooth(9f, 13f, Vector2.Distance(new Vector2(x, z), PoolFallRock(h)))));
+                }
             return z1;
         }
 
