@@ -950,6 +950,13 @@ namespace DiscGolf.World
                     Place("Fall Rock", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, FR() * 360f, new Vector3(rs * 1.2f, rs, rs * 1.1f), false);
                 }
             }
+            // The ledge the water pours from, so it never starts in mid-air: a broad block whose
+            // top is level with the lip, running back into the rock behind.
+            {
+                float lw = width * 1.25f, lh = Mathf.Max(1.6f, Mathf.Min(4f, (from.y - to.y) * 0.5f));
+                Vector3 at = from - flat.normalized * (lw * 0.3f) - Vector3.up * (lh * 0.32f);
+                Place("Fall Ledge", parent, Own(Shapes.Boulder(fr.Next(), mossyRock)), at, Quaternion.LookRotation(flat.normalized).eulerAngles.y, new Vector3(lw, lh, lw * 0.8f), false);
+            }
             // White water breaking on rocks at the foot.
             for (int k = 0; k < 3; k++)
             {
