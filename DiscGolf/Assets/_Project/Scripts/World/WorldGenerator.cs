@@ -311,6 +311,7 @@ namespace DiscGolf.World
                     yield return null;
                 }
 
+            yield return BuildCliffs(ground);
             yield return BakeLandMap();
             if (HasRiver) BuildWater();
             BuildHorizon();

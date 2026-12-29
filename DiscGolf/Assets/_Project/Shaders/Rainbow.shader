@@ -44,15 +44,17 @@ Shader "DiscGolf/Rainbow"
                 float ang = degrees(acos(clamp(dot(view, -sun.direction), -1.0, 1.0)));
                 // Primary: red at 42.3, violet at 40.6 degrees, softened by the size of the sun.
                 half h1 = saturate((42.6 - ang) / 2.3);
-                half band1 = smoothstep(43.0, 42.2, ang) * smoothstep(39.9, 40.7, ang);
-                half3 bow = Spectrum(h1 * 0.85) * band1;
+                half band1 = smoothstep(44.2, 42.0, ang) * smoothstep(38.6, 41.0, ang);   // soft edges: the drops are many sizes
+                half3 bow = lerp(Spectrum(h1 * 0.85), half3(0.55, 0.55, 0.55), 0.35) * band1 * 0.75;
                 // The sky is brighter inside the bow (Alexander's dark band lies outside).
                 bow += half3(0.9, 0.95, 1.0) * smoothstep(41.0, 33.0, ang) * 0.06;
                 // Secondary: colours reversed, 50.5 to 53.5 degrees, much fainter.
                 half h2 = saturate((ang - 50.4) / 3.0);
-                half band2 = smoothstep(50.0, 50.8, ang) * smoothstep(54.0, 53.0, ang);
+                half band2 = smoothstep(49.6, 51.0, ang) * smoothstep(54.6, 52.8, ang);
                 bow += Spectrum(h2 * 0.85) * band2 * 0.18;
-                half mist = smoothstep(0.0, 0.25, i.uv.x) * smoothstep(1.0, 0.75, i.uv.x) * smoothstep(0.0, 0.15, i.uv.y) * smoothstep(1.0, 0.55, i.uv.y);
+                half mist = smoothstep(0.0, 0.35, i.uv.x) * smoothstep(1.0, 0.65, i.uv.x) * smoothstep(0.0, 0.2, i.uv.y) * smoothstep(1.0, 0.45, i.uv.y);
+                // Only where the spray is thick: the bow comes and goes along its length, drifting.
+                mist *= 0.55 + 0.45 * sin(i.uv.x * 9.0 + _Time.y * 0.35) * sin(i.uv.x * 4.3 - i.uv.y * 3.0 + _Time.y * 0.21);
                 half s = _Strength * (_DisxWater.w > 0.0 ? _DisxWater.w * 1.2 : 1.0);
                 return half4(bow * mist * s * sun.color, 0);
             }
