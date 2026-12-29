@@ -82,8 +82,9 @@ namespace DiscGolf.World
                 else
                 {
                     // Blades take the ground's own colour, a shade darker at the root and sunlit at the tip.
-                    Color root = ground * 0.55f; root.a = 0.35f;
-                    Color tip = Color.Lerp(ground * 1.25f, new Color(0.72f, 0.78f, 0.36f), 0.25f + 0.2f * R()); tip.a = 1f;
+                    Color root = ground * 0.45f; root.a = 0.35f;
+                    // Green tips, a little lighter than the ground; only now and then a dry, straw-coloured one.
+                    Color tip = R() < 0.12f ? Color.Lerp(ground * 1.15f, new Color(0.70f, 0.70f, 0.40f), 0.4f) : Color.Lerp(ground * 1.12f, new Color(0.42f, 0.60f, 0.25f), 0.15f + 0.15f * R()); tip.a = 1f;
                     float tall = Mathf.Lerp(0.30f, 0.70f, Smooth(4f, 30f, dist)) * (0.7f + 0.6f * R()) * grassScale;
                     Clump(b, at, rnd, 10, tall, 0.45f, root, tip, 0.2f);
                     // Wildflowers grow in drifts of one kind, thickest in a drift's heart, as in a real
@@ -122,7 +123,7 @@ namespace DiscGolf.World
                 var key = new Vector2Int(Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.y / cell));
                 if (!buckets.TryGetValue(key, out var b)) { b = (new List<Vector3>(), new List<Color>(), new List<int>(), new List<Vector3>()); buckets[key] = b; }
                 Color root = ground * 0.6f; root.a = 0.4f;
-                Color tip = Color.Lerp(ground * 1.2f, new Color(0.62f, 0.72f, 0.32f), 0.2f); tip.a = 1f;
+                Color tip = Color.Lerp(ground * 1.12f, new Color(0.44f, 0.62f, 0.26f), 0.18f); tip.a = 1f;
                 Clump(b, new Vector3(q.x, y - 0.02f, q.y), rnd, 6, 0.09f + 0.08f * R(), 0.3f, root, tip, 0.1f);
                 laid++;
             }
@@ -145,7 +146,7 @@ namespace DiscGolf.World
                     var key = new Vector2Int(Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.y / cell));
                     if (!buckets.TryGetValue(key, out var b)) { b = (new List<Vector3>(), new List<Color>(), new List<int>(), new List<Vector3>()); buckets[key] = b; }
                     Color root = ground * 0.6f; root.a = 0.4f;
-                    Color tip = Color.Lerp(ground * 1.2f, new Color(0.62f, 0.72f, 0.32f), 0.25f); tip.a = 1f;
+                    Color tip = Color.Lerp(ground * 1.12f, new Color(0.44f, 0.62f, 0.26f), 0.2f); tip.a = 1f;
                     Clump(b, new Vector3(q.x, y - 0.02f, q.y), rnd, 7, (0.12f + 0.12f * R()) * grassScale, 0.35f, root, tip, 0.09f);
                 }
             }

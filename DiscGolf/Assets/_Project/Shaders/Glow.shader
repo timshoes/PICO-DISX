@@ -2,7 +2,7 @@
 // tunnel. No lighting, no textures. _ZTest 8 (Always) draws over everything (the tunnel).
 Shader "DiscGolf/Glow"
 {
-    Properties { _Color ("Colour", Color) = (1, 1, 1, 1) [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth test", Float) = 4 }
+    Properties { _Color ("Colour", Color) = (1, 1, 1, 1) _MainTex ("Shape (white if none)", 2D) = "white" {} [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth test", Float) = 4 }
     SubShader
     {
         Tags { "RenderType" = "Transparent" "Queue" = "Transparent+30" "RenderPipeline" = "UniversalPipeline" }
@@ -19,11 +19,12 @@ Shader "DiscGolf/Glow"
             #pragma multi_compile_instancing
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            CBUFFER_START(UnityPerMaterial) half4 _Color; float _ZTest; CBUFFER_END
-            struct A { float4 positionOS : POSITION; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct V { float4 positionCS : SV_POSITION; half4 color : COLOR; UNITY_VERTEX_OUTPUT_STEREO };
-            V vert(A v) { V o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o); o.positionCS = TransformObjectToHClip(v.positionOS.xyz); o.color = v.color; return o; }
-            half4 frag(V i) : SV_Target { return _Color * i.color; }
+            CBUFFER_START(UnityPerMaterial) half4 _Color; float _ZTest; float4 _MainTex_ST; CBUFFER_END
+            TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
+            struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct V { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half4 color : COLOR; UNITY_VERTEX_OUTPUT_STEREO };
+            V vert(A v) { V o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o); o.positionCS = TransformObjectToHClip(v.positionOS.xyz); o.color = v.color; o.uv = v.uv; return o; }
+            half4 frag(V i) : SV_Target { return _Color * i.color * SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv); }
             ENDHLSL
         }
     }

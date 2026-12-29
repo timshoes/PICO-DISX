@@ -145,6 +145,24 @@ namespace DiscGolf.EditorTools
                 // At your feet: standing on the first fairway, looking down and a little ahead.
                 Vector2 feet = Vector2.Lerp(h1.Tee, h1.Basket, 0.3f);
                 Shot("feet", new Vector3(feet.x, Ground(feet) + 1.65f, feet.y), new Vector3(62f, Yaw(h1.Direction) + 20f, 0f));
+                // A birdie and a par celebration, seen from 25 m back along the hole, 1.2 s in.
+                {
+                    var flow = Object.FindAnyObjectByType<DiscGolf.Course.HoleFlow>(FindObjectsInactive.Include);
+                    if (flow != null)
+                    {
+                        var cel = flow.GetComponent<DiscGolf.Course.Celebration>();
+                        if (cel == null) cel = flow.gameObject.AddComponent<DiscGolf.Course.Celebration>();
+                        Vector3 bw = basketT != null ? basketT.position : new Vector3(h1.Basket.x, Ground(h1.Basket), h1.Basket.y);
+                        if (basketT != null) { basketT.localPosition = new Vector3(h1.Basket.x, Ground(h1.Basket), h1.Basket.y); bw = basketT.position; }
+                        Vector2 from = h1.Basket - h1.Direction * 25f;
+                        var ceye = new Vector3(from.x, Ground(from) + 1.65f, from.y);
+                        cel.StageForPicture(bw, h1.Par - 1, h1.Par, ceye, 1.2f);
+                        Shot("celebration-birdie", ceye, new Vector3(-12f, Yaw(h1.Direction), 0f));
+                        cel.StageForPicture(bw, h1.Par, h1.Par, ceye, 1.2f);
+                        Shot("celebration-par", ceye, new Vector3(-8f, Yaw(h1.Direction), 0f));
+                        foreach (var n in new[] { "Celebration Sparks", "Celebration Word" }) { var g = GameObject.Find(n); if (g != null) Object.DestroyImmediate(g); }
+                    }
+                }
                 // The animals, staged in front of the camera (in play they come and go, rarely).
                 {
                     // Stand somewhere clear: never inside a rock (the first try stood inside a lane arch).

@@ -112,7 +112,7 @@ Shader "DiscGolf/GrassField"
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 half3 g = m.rgb;
                 o.root = g * 0.6;
-                o.tip = lerp(g * (1.05 + 0.25 * h1), h3 > 0.93 ? half3(0.74, 0.72, 0.42) : half3(0.52, 0.70, 0.30), 0.12 + 0.18 * h3);   // sunlit tips, a few dry ones
+                o.tip = lerp(g * (1.0 + 0.15 * h1), h3 > 0.95 ? half3(0.70, 0.68, 0.40) : half3(0.44, 0.62, 0.26), 0.1 + 0.15 * h3);   // sunlit tips, a few dry ones
                 o.t = t;
                 o.sheen = saturate((gust - 0.5) * 2.2) * _DisxWindWaves;
                 return o;

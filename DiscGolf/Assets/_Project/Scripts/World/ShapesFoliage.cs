@@ -131,8 +131,8 @@ namespace DiscGolf.World
             };
             // Each tree its own green: some bluer (firs), some yellower (pines); new growth paler.
             float hue = R(), dry = R() * 0.06f;
-            Color baseTint = Color.Lerp(new Color(0.21f, 0.32f, 0.23f), new Color(0.27f, 0.33f, 0.17f), hue);
-            Color tipTint = Color.Lerp(new Color(0.38f, 0.52f, 0.37f), new Color(0.46f, 0.54f, 0.27f), hue) + new Color(dry, dry * 0.6f, 0f);
+            Color baseTint = Color.Lerp(new Color(0.16f, 0.27f, 0.21f), new Color(0.22f, 0.29f, 0.15f), hue);   // deep inside the crown
+            Color tipTint = Color.Lerp(new Color(0.31f, 0.46f, 0.34f), new Color(0.39f, 0.48f, 0.24f), hue) + new Color(dry, dry * 0.6f, 0f);
             float y0 = height * (0.16f + R() * 0.12f), spin = R() * 6.3f;
             for (float y = y0; y < height - 0.5f; y += (0.42f + R() * 0.2f) * Mathf.Sqrt(sizeScale))
             {

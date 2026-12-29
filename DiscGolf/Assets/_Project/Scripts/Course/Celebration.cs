@@ -21,10 +21,13 @@ namespace DiscGolf.Course
         AudioSource _audio;
         float _wordTime = -1f, _wordScale = 1f;
         Vector3 _wordBase;
+        static Texture2D s_Dot;
+
+        void Awake() { _flow = GetComponent<HoleFlow>(); }
 
         void Start()
         {
-            _flow = GetComponent<HoleFlow>();
+            if (_flow == null) _flow = GetComponent<HoleFlow>();
             if (_flow != null) _flow.Holed += OnHoled;
         }
 
@@ -33,27 +36,63 @@ namespace DiscGolf.Course
         void OnHoled(int strokes, int par, bool tappedIn)
         {
             if (_flow == null || _flow.Basket == null) return;
+            Play(_flow.Basket.position, strokes, par, true);
+        }
+
+        /// <summary>Celebrate a basket at <paramref name="basket"/> for this score.</summary>
+        public void Play(Vector3 basket, int strokes, int par, bool sound)
+        {
             int diff = strokes - par;
             int level = diff <= -1 ? 2 : diff == 0 ? 1 : 0;   // 2 big, 1 medium, 0 small
-            Vector3 at = _flow.Basket.position + Vector3.up * 1.4f;
+            Vector3 at = basket + Vector3.up * 1.4f;
             Burst(at, level, diff);
             Word(at, level, HoleFlow.ScoreName(strokes, par) + "!");
-            Chime(at, level, diff);
+            if (sound) Chime(at, level, diff);
+            Debug.Log($"[DISX] Celebration: {HoleFlow.ScoreName(strokes, par)}, level {level}");
+        }
+
+        /// <summary>For the snapshot tool: run the celebration forward <paramref name="seconds"/> as seen from <paramref name="eye"/>.</summary>
+        public void StageForPicture(Vector3 basket, int strokes, int par, Vector3 eye, float seconds)
+        {
+            if (_flow == null) _flow = GetComponent<HoleFlow>();
+            Play(basket, strokes, par, false);
+            if (_burst != null) _burst.Simulate(seconds, true, false, true);
+            if (_word != null) { _wordTime = seconds; PlaceWord(eye); }
+        }
+
+        /// <summary>A soft round spark, made once.</summary>
+        static Texture2D Dot()
+        {
+            if (s_Dot != null) return s_Dot;
+            const int n = 32;
+            s_Dot = new Texture2D(n, n, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp, name = "Spark" };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
+                    float r = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(1f - r); a = a * a * (0.6f + 0.4f * Mathf.Clamp01(1f - r * 2.5f) * 2f);
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(a) * 255));
+                }
+            s_Dot.SetPixels32(px);
+            s_Dot.Apply(true, true);
+            return s_Dot;
         }
 
         void Burst(Vector3 at, int level, int diff)
         {
             if (_burst == null)
             {
-                var gen = FindAnyObjectByType<WorldGenerator>();
-                if (gen == null || gen.MistMaterial == null) return;
+                var glow = _flow != null ? _flow.GlowMaterial : null;
+                if (glow == null) { Debug.Log("[DISX] Celebration: no glow material"); return; }
                 var go = new GameObject("Celebration Sparks");
                 _burst = go.AddComponent<ParticleSystem>();
                 _burst.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
                 var main = _burst.main;
                 main.loop = false; main.playOnAwake = false;
                 main.simulationSpace = ParticleSystemSimulationSpace.World;
-                main.maxParticles = 600;
+                main.maxParticles = 800;
                 main.gravityModifier = 0.35f;
                 var em = _burst.emission; em.enabled = true; em.rateOverTime = 0f;
                 var shape = _burst.shape; shape.shapeType = ParticleSystemShapeType.Cone; shape.angle = 18f; shape.radius = 0.3f;
@@ -64,9 +103,9 @@ namespace DiscGolf.Course
                           new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 0.6f), new GradientAlphaKey(0f, 1f) });
                 col.color = g;
                 var sz = _burst.sizeOverLifetime; sz.enabled = true;
-                sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.3f));
-                var mat = new Material(gen.MistMaterial) { name = "Celebration Sparks" };
-                if (mat.HasProperty("_Near")) mat.SetFloat("_Near", 0.2f);
+                sz.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 1f, 1f, 0.35f));
+                var mat = new Material(glow) { name = "Celebration Sparks" };
+                mat.SetTexture("_MainTex", Dot());
                 var r = go.GetComponent<ParticleSystemRenderer>();
                 r.sharedMaterial = mat;
                 r.shadowCastingMode = ShadowCastingMode.Off;
@@ -75,22 +114,22 @@ namespace DiscGolf.Course
             var m = _burst.main;
             Color gold = new Color(1f, 0.82f, 0.35f, 1f), white = new Color(1f, 0.98f, 0.9f, 1f), cool = new Color(0.75f, 0.9f, 1f, 1f);
             m.startColor = level == 2 ? new ParticleSystem.MinMaxGradient(gold, white)
-                         : level == 1 ? new ParticleSystem.MinMaxGradient(white, cool)
+                         : level == 1 ? new ParticleSystem.MinMaxGradient(new Color(1f, 0.88f, 0.55f, 1f), new Color(0.65f, 0.9f, 1f, 1f))
                                       : new ParticleSystem.MinMaxGradient(cool, white);
             // Speed for the top of the fountain: v = sqrt(2 g h), with the reduced gravity.
             float h = level == 2 ? FountainHeight * (diff <= -2 ? 1.4f : 1f) : level == 1 ? FountainHeight * 0.45f : 3f;
             float v = Mathf.Sqrt(2f * 9.81f * 0.35f * h);
             m.startSpeed = new ParticleSystem.MinMaxCurve(v * 0.7f, v);
             m.startLifetime = new ParticleSystem.MinMaxCurve(2.2f, level == 2 ? 4.5f : 3f);
-            m.startSize = level == 2 ? new ParticleSystem.MinMaxCurve(0.35f, 0.8f) : level == 1 ? new ParticleSystem.MinMaxCurve(0.22f, 0.5f) : new ParticleSystem.MinMaxCurve(0.08f, 0.2f);
+            m.startSize = level == 2 ? new ParticleSystem.MinMaxCurve(0.55f, 1.3f) : level == 1 ? new ParticleSystem.MinMaxCurve(0.4f, 0.85f) : new ParticleSystem.MinMaxCurve(0.1f, 0.22f);
             var shape2 = _burst.shape; shape2.angle = level == 2 ? 22f : 14f;
             _burst.Clear();
-            _burst.Emit(level == 2 ? (diff <= -2 ? 520 : 380) : level == 1 ? 160 : 45);
+            _burst.Emit(level == 2 ? (diff <= -2 ? 520 : 380) : level == 1 ? 180 : 45);
             if (level == 2)
             {
                 // A second wave a moment later, so it reads as a fountain, not a pop.
                 CancelInvoke(nameof(SecondWave));
-                Invoke(nameof(SecondWave), 0.45f);
+                if (Application.isPlaying) Invoke(nameof(SecondWave), 0.45f);
             }
         }
 
@@ -111,8 +150,9 @@ namespace DiscGolf.Course
             }
             _word.text = text;
             _word.color = level == 2 ? new Color(1f, 0.85f, 0.4f) : Color.white;
-            _wordScale = level == 2 ? 1f : level == 1 ? 0.55f : 0.3f;
-            _wordBase = at + Vector3.up * (level == 2 ? 3.5f : 2f);
+            _wordScale = level == 2 ? 1f : level == 1 ? 0.6f : 0.35f;
+            // Above the basket's own sign, so the two never overlap.
+            _wordBase = at + Vector3.up * (level == 2 ? 6f : 4.5f);
             _wordTime = 0f;
             _word.gameObject.SetActive(true);
         }
@@ -121,17 +161,21 @@ namespace DiscGolf.Course
         {
             if (_word == null || _wordTime < 0f) return;
             _wordTime += Time.deltaTime;
+            var cam = Camera.main;
+            PlaceWord(cam != null ? cam.transform.position : _wordBase + Vector3.back);
+        }
+
+        void PlaceWord(Vector3 eye)
+        {
             const float life = 4.5f;
             if (_wordTime > life) { _word.gameObject.SetActive(false); _wordTime = -1f; return; }
-            var cam = Camera.main;
-            Vector3 eye = cam != null ? cam.transform.position : _wordBase + Vector3.back;
             float dist = Vector3.Distance(eye, _wordBase);
             // Grows in, rises slowly, fades out; sized for the distance so it reads from the tee.
             float grow = Mathf.SmoothStep(0f, 1f, _wordTime / 0.5f);
             float fade = 1f - Mathf.SmoothStep(0f, 1f, (_wordTime - (life - 1f)) / 1f);
             _word.transform.position = _wordBase + Vector3.up * (_wordTime * 0.4f);
             _word.transform.rotation = Quaternion.LookRotation(_word.transform.position - eye, Vector3.up);
-            _word.characterSize = Mathf.Clamp(dist * 0.012f, 0.03f, 1.2f) * _wordScale * grow;
+            _word.characterSize = Mathf.Clamp(dist * 0.02f, 0.05f, 2f) * _wordScale * grow;
             var c = _word.color; c.a = fade; _word.color = c;
         }
 
