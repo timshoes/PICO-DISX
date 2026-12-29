@@ -404,6 +404,7 @@ namespace DiscGolf.World
             BuildPaths(parent);
             yield return BuildDensity(parent);
             yield return BuildGrass(parent);
+            BuildGrassField(parent);
         }
 
         Vector3 Ground(Vector2 p, float sink = 0f) => new Vector3(p.x, HeightAt(p.x, p.y) - sink, p.y);

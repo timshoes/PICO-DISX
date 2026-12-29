@@ -81,6 +81,8 @@ namespace DiscGolf.World
             world.LifeButterflies = tier == Tier.Ultra ? 8 : tier == Tier.Full ? 6 : 3;
             world.LifeBirds = tier == Tier.Light ? 6 : 9;
             world.LifePollen = tier == Tier.Ultra ? 70 : tier == Tier.Full ? 50 : 24;
+            world.GrassFieldRadius = tier == Tier.Ultra ? 18f : tier == Tier.Full ? 15f : 10f;
+            world.GrassFieldBlades = tier == Tier.Ultra ? 72000 : tier == Tier.Full ? 48000 : 14000;
             world.NearTreeDistance = tier == Tier.Ultra ? 100f : tier == Tier.Full ? 80f : 60f;
         }
 

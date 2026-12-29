@@ -25,7 +25,7 @@ namespace DiscGolf.World
             if (Root != null) Shader.SetGlobalMatrix(s_CourseFromWorld, Root.worldToLocalMatrix);
         }
 
-        void LateUpdate() { PushCourseSpace(); ApplySun(); if (IsReady) TickLife(); }
+        void LateUpdate() { PushCourseSpace(); ApplySun(); if (IsReady) { PushGrassField(); TickLife(); } }
 
         public WorldRecipe Recipe = new WorldRecipe();
         public Material LandscapeMaterial;
@@ -99,7 +99,7 @@ namespace DiscGolf.World
             if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
         }
 
-        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); ReleaseLife(); }
+        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); ReleaseLife(); ReleaseGrassField(); }
 
         // ------------------------------------------------------------------ the shape of the land
 

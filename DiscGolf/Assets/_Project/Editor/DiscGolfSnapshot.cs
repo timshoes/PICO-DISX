@@ -147,7 +147,13 @@ namespace DiscGolf.EditorTools
                 Shot("feet", new Vector3(feet.x, Ground(feet) + 1.65f, feet.y), new Vector3(62f, Yaw(h1.Direction) + 20f, 0f));
                 // The animals, staged in front of the camera (in play they come and go, rarely).
                 {
-                    Vector2 lw = Vector2.Lerp(h1.Tee, h1.Basket, 0.35f) + new Vector2(h1.Direction.y, -h1.Direction.x) * -5f;
+                    // Stand somewhere clear: never inside a rock (the first try stood inside a lane arch).
+                    Vector2 lw = Vector2.Lerp(h1.Tee, h1.Basket, 0.3f);
+                    for (float tryAt = 0.3f; tryAt < 0.7f; tryAt += 0.05f)
+                    {
+                        lw = Vector2.Lerp(h1.Tee, h1.Basket, tryAt);
+                        if (!Physics.CheckSphere(new Vector3(lw.x, Ground(lw) + 3f, lw.y), 2.5f)) break;
+                    }
                     var leye = new Vector3(lw.x, Ground(lw) + 1.65f, lw.y);
                     var lrot = Quaternion.Euler(14f, Yaw(h1.Direction) - 10f, 0f);
                     world.StageLifeForPicture(leye, lrot * Vector3.forward, true);
