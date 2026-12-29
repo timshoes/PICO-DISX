@@ -28,6 +28,9 @@ Shader "DiscGolf/Water"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             TEXTURE2D(_RippleTex); SAMPLER(sampler_RippleTex);
+            // A pool's picture of its surroundings (WorldReflect.cs), set per renderer; w is its reach (0: none).
+            TEXTURECUBE(_ReflCube); SAMPLER(sampler_ReflCube);
+            float4 _ReflCentre;
             CBUFFER_START(UnityPerMaterial)
                 half4 _Deep, _SkyColor;
                 float4 _RippleTex_ST;
@@ -71,6 +74,17 @@ Shader "DiscGolf/Water"
                 float3 r = reflect(-view, n);
                 half3 sky = _DisxZenith.a > 0.5 ? DisxSky(normalize(float3(r.x, max(r.y, 0.0), r.z)), sun.direction, sun.color)
                     : lerp(_SkyColor.rgb * 1.08 + 0.04, _SkyColor.rgb * 0.78, saturate(r.y * 1.6));
+                if (_ReflCentre.w > 0.0)
+                {
+                    // The cliffs, trees and sky round the pool: follow the reflected ray out to a sphere
+                    // the size of the surroundings, so near banks sit where they should.
+                    float3 o = i.positionWS - _ReflCentre.xyz;
+                    float3 rd = normalize(float3(r.x, abs(r.y), r.z));
+                    float bq = dot(o, rd), cq = dot(o, o) - _ReflCentre.w * _ReflCentre.w;
+                    float3 dir = cq < 0.0 ? o + rd * (-bq + sqrt(max(bq * bq - cq, 0.0))) : rd;   // outside its reach: plain direction
+                    half3 env = SAMPLE_TEXTURECUBE_LOD(_ReflCube, sampler_ReflCube, dir, 1.0 + (1.0 - calm) * 2.0).rgb;
+                    sky = env / max(1.0 - 0.3 * env, 0.1);   // the picture was tone mapped: undo it
+                }
                 float3 h = normalize(sun.direction + view);
                 half nh = saturate(dot(n, h));
                 half glint = pow(nh, 260) * 3.5 + pow(nh, 40) * 0.12;

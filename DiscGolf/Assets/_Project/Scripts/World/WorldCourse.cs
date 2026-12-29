@@ -240,10 +240,18 @@ namespace DiscGolf.World
         }
 
         /// <summary>Is this point (course space) in water: a pool, the creek or the river?</summary>
+        /// <summary>Where a hole has its own water (the turquoise river, the falls pool), the valley river runs underground.</summary>
+        bool RiverHiddenAt(float x, float z)
+        {
+            if (!HasCourse) return false;
+            var nh = Course.Nearest(RiverX(z), z, out float nd, out _);
+            return nh != null && (nh.Area == Area.Pool || nh.Area == Area.Falls) && nd < 45f;
+        }
+
         public bool InWater(float x, float z)
         {
             Vector2 p = new Vector2(x, z);
-            if (HasRiver && Mathf.Abs(x - RiverX(z)) < Recipe.RiverWidth * 0.8f && Pad(x, z) < 0.3f) return true;
+            if (HasRiver && Mathf.Abs(x - RiverX(z)) < Recipe.RiverWidth * 0.8f && Pad(x, z) < 0.3f && !RiverHiddenAt(x, z)) return true;
             if (!HasCourse) return false;
             foreach (var h in Course.Holes)
             {
@@ -461,7 +469,7 @@ namespace DiscGolf.World
                 {
                     Vector2 q = mid + dir * (a * PoolRiverHalf);
                     verts.Add(new Vector3(q.x, -0.55f, q.y)); norms.Add(Vector3.up);
-                    float depth = 1f - Mathf.Abs(a) / 1.12f;   // white mid-stream, black at the banks
+                    float depth = Mathf.Min(1f - Mathf.Abs(a) / 1.12f, ShoreDepth(q.x, q.y, -0.55f)) * (Mathf.Abs(a) > 1.1f ? 0f : 1f);   // from the ground: shallows follow the bank
                     cols.Add(new Color(depth, depth, depth, 1f));
                 }
                 if (row > 0)
@@ -472,7 +480,7 @@ namespace DiscGolf.World
             }
             var river = Own(new Mesh { name = "Turquoise River" });
             river.SetVertices(verts); river.SetNormals(norms); river.SetColors(cols); river.SetTriangles(tris, 0); river.RecalculateBounds();
-            AddMesh("Turquoise River", parent, river, _poolMaterial != null ? _poolMaterial : WaterMaterial, false, false);
+            AddReflection(AddMesh("Turquoise River", parent, river, _poolMaterial != null ? _poolMaterial : WaterMaterial, false, false), new Vector3(c.x, -0.55f, c.y), 70f);
             // The fall: off the rock on the far bank, a sheet down its face into the river.
             Vector2 k = PoolFallRock(h);
             Vector2 riverAtK = c + side * Vector2.Dot(k - c, side) + dir * PoolRiverMeander(Vector2.Dot(k - c, side));
@@ -673,7 +681,7 @@ namespace DiscGolf.World
         void TieredFalls(Transform parent, HoleRecipe h, System.Random rnd)
         {
             Vector2 knoll = FallsKnoll(h), pool = FallsPool(h);
-            Water(parent, "Falls Pool", pool, 6.2f, -0.6f, true);
+            AddReflection(Water(parent, "Falls Pool", pool, 6.2f, -0.6f, true), new Vector3(pool.x, -0.6f, pool.y), 30f);
             // Three short drops, ledge to ledge, down the front of the knoll.
             Vector2 dirToPool = (pool - knoll).normalized;
             Vector3 prev = Ground(knoll + dirToPool * 2f) + Vector3.up * 0.3f;
@@ -702,7 +710,7 @@ namespace DiscGolf.World
             }
         }
 
-        void Water(Transform parent, string name, Vector2 centre, float radius, float y, bool turquoise)
+        GameObject Water(Transform parent, string name, Vector2 centre, float radius, float y, bool turquoise)
         {
             if (turquoise && _poolMaterial == null && WaterMaterial != null)
             {
@@ -713,23 +721,31 @@ namespace DiscGolf.World
                 if (_poolMaterial.HasProperty("_Shore")) _poolMaterial.SetFloat("_Shore", 1f);
                 if (_poolMaterial.HasProperty("_ShallowColor")) _poolMaterial.SetColor("_ShallowColor", new Color(0.30f, 0.50f, 0.40f));
             }
-            const int seg = 28;
+            // Rings out from the middle, reaching a little past the rim: the ground hides what lies
+            // under the bank, so the shore line is where the ground meets the water, and the depth
+            // (colour r, for the shallows and foam) is read from the ground itself.
+            const int seg = 36, rings = 6;
             var v = new List<Vector3> { new Vector3(centre.x, y, centre.y) };
+            var cols = new List<Color> { Color.white * ShoreDepth(centre.x, centre.y, y) };
             var t = new List<int>();
-            for (int s = 0; s <= seg; s++)
-            {
-                float a = s / (float)seg * Mathf.PI * 2f;
-                float r = radius * (0.9f + 0.15f * Mathf.PerlinNoise(Mathf.Cos(a) * 2f + centre.x, Mathf.Sin(a) * 2f));
-                v.Add(new Vector3(centre.x + Mathf.Cos(a) * r, y, centre.y + Mathf.Sin(a) * r));
-                if (s > 0) { t.Add(0); t.Add(s + 1); t.Add(s); }
-            }
+            for (int k = 1; k <= rings; k++)
+                for (int s = 0; s < seg; s++)
+                {
+                    float a = s / (float)seg * Mathf.PI * 2f;
+                    float r = radius * 1.3f * k / rings * (0.9f + 0.15f * Mathf.PerlinNoise(Mathf.Cos(a) * 2f + centre.x, Mathf.Sin(a) * 2f));
+                    float x = centre.x + Mathf.Cos(a) * r, z = centre.y + Mathf.Sin(a) * r;
+                    v.Add(new Vector3(x, y, z));
+                    float d = ShoreDepth(x, z, y) * (k == rings ? 0f : 1f);
+                    cols.Add(new Color(d, d, d, 1f));
+                    int i = 1 + (k - 1) * seg + s, j = 1 + (k - 1) * seg + (s + 1) % seg;
+                    if (k == 1) { t.Add(0); t.Add(j); t.Add(i); }
+                    else { int pi = i - seg, pj = j - seg; t.Add(pi); t.Add(pj); t.Add(i); t.Add(pj); t.Add(j); t.Add(i); }
+                }
             var mesh = Own(new Mesh { name = name });
-            mesh.SetVertices(v); mesh.SetTriangles(t, 0);
-            // Colour r: 1 in the middle, 0 at the rim: how deep the water is, for the shallows and foam.
-            var cols = new Color[v.Count]; cols[0] = Color.white; for (int i = 1; i < cols.Length; i++) cols[i] = Color.black; mesh.colors = cols;
+            mesh.SetVertices(v); mesh.SetColors(cols); mesh.SetTriangles(t, 0);
             var n = new Vector3[v.Count]; for (int i = 0; i < n.Length; i++) n[i] = Vector3.up; mesh.normals = n;
             mesh.RecalculateBounds();
-            AddMesh(name, parent, mesh, turquoise && _poolMaterial != null ? _poolMaterial : WaterMaterial, false, false);
+            return AddMesh(name, parent, mesh, turquoise && _poolMaterial != null ? _poolMaterial : WaterMaterial, false, false);
         }
 
         /// <summary>A small fall from <paramref name="from"/> to <paramref name="to"/>, arcing out, with mist at the foot.</summary>

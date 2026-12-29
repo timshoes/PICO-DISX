@@ -72,6 +72,7 @@ namespace DiscGolf.World
         float[,] _h; int _nx, _nz; // height grid
         System.Random _rnd;
         readonly List<Mesh> _owned = new List<Mesh>();
+        Material _riverMaterial;
 
         void Start()
         {
@@ -99,7 +100,7 @@ namespace DiscGolf.World
             if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
         }
 
-        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); ReleaseLife(); ReleaseGrassField(); }
+        void OnDestroy() { foreach (var m in _owned) Kill(m); ReleaseLight(); ReleaseLife(); ReleaseGrassField(); ReleaseReflections(); if (_riverMaterial != null) Kill(_riverMaterial); }
 
         // ------------------------------------------------------------------ the shape of the land
 
@@ -327,6 +328,7 @@ namespace DiscGolf.World
             BuildBoulders();
             yield return BuildCourseAreas();
             BuildLife();
+            yield return CaptureReflections();
             Progress = 1f;
             IsReady = true;
             LastBuildSeconds = Time.realtimeSinceStartup - t0;
@@ -386,10 +388,13 @@ namespace DiscGolf.World
         {
             // A ribbon of water down the river's trench, following the ground as it falls toward
             // the lake, so the river runs all the way out of the valley.
-            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var tris = new List<int>();
-            float half = Recipe.RiverWidth * 0.85f;
-            int k = 0;
-            for (float z = MinZ * 0.8f; z <= MaxZ * 0.97f; z += 8f, k++)
+            // Five strips across, reaching under the banks, so the ground draws the shore line; the
+            // depth (colour r) comes from the ground itself, for the shallows, foam and wet margin.
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var cols = new List<Color>(); var tris = new List<int>();
+            float half = Recipe.RiverWidth * 1.15f;
+            float[] acrossAt = { -1f, -0.55f, 0f, 0.55f, 1f };
+            int k = 0, w = acrossAt.Length;
+            for (float z = MinZ * 0.8f; z <= MaxZ * 0.97f; z += 4f, k++)
             {
                 float cx = RiverX(z);
                 float slope = (RiverX(z + 1f) - RiverX(z - 1f)) * 0.5f;
@@ -398,14 +403,33 @@ namespace DiscGolf.World
                 Vector3 c = new Vector3(cx, y, z);
                 float wHalf = half * (1f - Smooth(0.2f, 0.6f, Pad(cx, z)));
                 if (wHalf < 0.2f) c.y -= 2f;
-                verts.Add(c - across * wHalf); verts.Add(c + across * wHalf);
-                norms.Add(Vector3.up); norms.Add(Vector3.up);
-                if (k > 0) { int a = k * 2; tris.AddRange(new[] { a - 2, a, a - 1, a - 1, a, a + 1 }); }
+                // A hole with its own water (the turquoise river, the falls pool) keeps it: the valley river
+                // passes underground there rather than flooding the sculpted ground.
+                if (RiverHiddenAt(cx, z)) wHalf = 0f;
+                if (wHalf < 0.2f) { c.y = HeightAt(cx, z) - 3f; }
+                foreach (float a in acrossAt)
+                {
+                    Vector3 p = c + across * (wHalf * a);
+                    verts.Add(p); norms.Add(Vector3.up);
+                    float d = Mathf.Abs(a) > 0.99f ? 0f : ShoreDepth(p.x, p.z, y);
+                    cols.Add(new Color(d, d, d, 1f));
+                }
+                if (k > 0)
+                {
+                    int b = (k - 1) * w, n2 = k * w;
+                    for (int j = 0; j < w - 1; j++) tris.AddRange(new[] { b + j, n2 + j, b + j + 1, b + j + 1, n2 + j, n2 + j + 1 });
+                }
             }
             var mesh = Own(new Mesh { name = "River" });
-            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetTriangles(tris, 0);
+            if (verts.Count > 65000) mesh.indexFormat = IndexFormat.UInt32;
+            mesh.SetVertices(verts); mesh.SetNormals(norms); mesh.SetColors(cols); mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
-            AddMesh("River", Root, mesh, WaterMaterial, false, false);
+            if (_riverMaterial == null && WaterMaterial != null && WaterMaterial.HasProperty("_Shore"))
+            {
+                _riverMaterial = new Material(WaterMaterial) { name = "River Water" };
+                _riverMaterial.SetFloat("_Shore", 1f);
+            }
+            AddMesh("River", Root, mesh, _riverMaterial != null ? _riverMaterial : WaterMaterial, false, false);
         }
 
         /// <summary>
