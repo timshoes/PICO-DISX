@@ -148,14 +148,14 @@ namespace DiscGolf.EditorTools
             for (int pass = 0; pass < 2; pass++)
             {
                 float lum = pass == 0 ? 0.55f : 0.9f;
-                for (float u = 0.06f + pass * 0.03f; u < 0.93f; u += 0.06f)
+                for (float u = 0.05f + pass * 0.025f; u < 0.94f; u += 0.05f)
                 {
                     var p = Along(stem, u, out var tan);
-                    float side = (Mathf.RoundToInt(u / 0.06f) + pass) % 2 == 0 ? 1f : -1f;
+                    float side = (Mathf.RoundToInt(u / 0.05f) + pass) % 2 == 0 ? 1f : -1f;
                     float len = Mathf.Lerp(0.34f, 0.10f, u) * (0.8f + 0.35f * R());
                     var twig = Stem(p, Angle(tan) + side * (48f + R() * 14f), -side * (10f + R() * 16f), len, 6);
                     DrawStem(twig, 0.0045f, 0.002f, lum * 0.5f);
-                    Needles(twig, len * 260f, 0.042f, 58f, lum);
+                    Needles(twig, len * 420f, 0.032f, 56f, lum);
                 }
             }
             DrawStem(stem, 0.010f, 0.003f, 0.38f);

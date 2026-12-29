@@ -17,7 +17,7 @@ namespace DiscGolf.World
         [Tooltip("Shrubs and fern clumps across the course (0 for none).")]
         public int MaxUndergrowth = 900;
         [Tooltip("Curving stone lines per hole.")]
-        public int StoneCurvesPerHole = 4;
+        public int StoneCurvesPerHole = 7;
         const float DensityCell = 36f;
 
         bool Sandy(HoleRecipe h) => h.Area == Area.RedRock || h.Area == Area.SlotCanyon || h.Area == Area.DesertRiver;
@@ -82,7 +82,7 @@ namespace DiscGolf.World
                 float env = Mathf.Sin(f * Mathf.PI);   // pinned at both ends
                 float off = (Mathf.Sin(f * Mathf.PI * waves + seed) * 0.7f + (Mathf.PerlinNoise(f * 3f + seed, seed) - 0.5f) * 0.9f) * amplitude * env;
                 Vector2 p = Vector2.Lerp(a, b, f) + side * off;
-                if (InWater(p.x, p.y)) continue;
+                if (InWater(p.x, p.y) || UnderSlotRock(p.x, p.y)) continue;
                 pts.Add(p);
             }
             return pts;
@@ -100,7 +100,7 @@ namespace DiscGolf.World
                 var h = Course.Holes[i];
                 bool sandy = Sandy(h);
                 if (i + 1 < Course.Holes.Count)
-                    Ribbon("Path to " + (i + 2), root, Meander(h.Basket + h.Direction * 3f, Course.Holes[i + 1].Tee - Course.Holes[i + 1].Direction * 2.5f, 2.2f, 2.3f, i * 3.1f), 1.5f, sandy);
+                    Ribbon("Path to " + (i + 2), root, Meander(h.Basket + h.Direction * 3f, Course.Holes[i + 1].Tee - Course.Holes[i + 1].Direction * 2.5f, 3.4f, 2.6f, i * 3.1f), 1.5f, sandy);
                 // The walking trail: off the tee to one side, along the edge of the fairway, back to the green.
                 float sideSign = h.FeatureSide != 0 ? -h.FeatureSide : 1f;
                 Vector2 side = Side(h) * sideSign;
@@ -117,7 +117,7 @@ namespace DiscGolf.World
                     for (int s = 0; s <= 14; s++) trail.Add(Vector2.Lerp(tin, tout, s / 14f));
                     trail.AddRange(Meander(tout + h.Direction * 2f, to + side * edge * 0.6f, 2.4f, 1.6f, i * 2.3f, 1.4f));
                 }
-                else trail.AddRange(Meander(h.Tee + h.Direction * 16f + side * edge, to + side * edge * 0.6f, 3.2f, 2.7f, i * 1.7f + 0.4f, 1.4f));
+                else trail.AddRange(Meander(h.Tee + h.Direction * 16f + side * edge, to + side * edge * 0.6f, 4.6f, 3.4f, i * 1.7f + 0.4f, 1.4f));
                 trail.Add(to);
                 Ribbon("Trail " + (i + 1), root, Smooth(trail), 1.1f, sandy);
             }
@@ -186,7 +186,7 @@ namespace DiscGolf.World
                     {
                         float f = s / (float)(n - 1);
                         Vector2 p = Vector2.Lerp(h.Tee, h.Basket, along0 + span * f) + Side(h) * (off + bow * Mathf.Sin(f * Mathf.PI) + (R() - 0.5f) * 0.6f);
-                        if (FairwayWeight(p.x, p.y) > 0.35f || InWater(p.x, p.y)) continue;
+                        if (FairwayWeight(p.x, p.y) > 0.35f || InWater(p.x, p.y) || UnderSlotRock(p.x, p.y)) continue;
                         float size = Mathf.Lerp(0.45f, 1.3f, Mathf.Sin(f * Mathf.PI)) * (0.7f + 0.6f * R());
                         var m = Matrix4x4.TRS(new Vector3(p.x, HeightAt(p.x, p.y) - size * 0.3f, p.y), Quaternion.Euler((R() - 0.5f) * 20f, R() * 360f, (R() - 0.5f) * 20f), new Vector3(size * (1f + 0.4f * R()), size * (0.6f + 0.3f * R()), size));
                         CellAt(cells, p.x, p.y).Rock.Add(new CombineInstance { mesh = set[rnd.Next(set.Length)], transform = m });
@@ -214,16 +214,16 @@ namespace DiscGolf.World
                 var hole = Course.Nearest(x, z, out float dist, out _);
                 if (hole == null || dist > 55f) continue;
                 float fair = FairwayWeight(x, z);
-                if (fair > 0.25f || InWater(x, z)) continue;
+                if (fair > 0.25f || InWater(x, z) || UnderSlotRock(x, z)) continue;
                 // Drifts: clumped by a noise field, densest just off the lane edge.
                 float drift = Mathf.PerlinNoise(x * 0.05f + 17f, z * 0.05f);
-                if (drift < 0.48f || R() > Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(10f, 55f, dist))) continue;
+                if (drift < 0.42f || R() > Mathf.Lerp(1f, 0.3f, Mathf.InverseLerp(10f, 55f, dist))) continue;
                 if (OnTunnelTrail(x, z)) continue;
                 float y = HeightAt(x, z);
                 if (Mathf.Abs(HeightAt(x + 1f, z) - HeightAt(x - 1f, z)) > 1.0f) continue;   // not on cliffs
                 bool sandy = Sandy(hole);
                 bool shady = hole.Area == Area.Sequoia || hole.Area == Area.Stream || hole.Area == Area.Falls || hole.Area == Area.Pool;
-                Mesh mesh = sandy ? shrubsSage[rnd.Next(3)] : (shady && R() < 0.6f ? ferns[rnd.Next(3)] : shrubsGreen[rnd.Next(3)]);
+                Mesh mesh = sandy ? shrubsSage[rnd.Next(3)] : (shady && R() < 0.7f ? ferns[rnd.Next(3)] : (R() < 0.2f ? ferns[rnd.Next(3)] : shrubsGreen[rnd.Next(3)]));
                 if (sandy && R() < 0.2f) continue;   // the desert is a little sparser
                 float s = 0.7f + 0.6f * R();
                 var m = Matrix4x4.TRS(new Vector3(x, y - 0.05f, z), Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(s, s * (0.8f + 0.4f * R()), s));
@@ -249,7 +249,7 @@ namespace DiscGolf.World
                     float sideSign = R() < 0.5f ? -1f : 1f;
                     float off = Mathf.Max(6.5f, half * (0.75f + 0.5f * R()) * Mathf.Lerp(0.85f, 1.2f, f));
                     Vector2 c = Vector2.Lerp(h.Tee, h.Basket, f) + Side(h) * off * sideSign;
-                    if (InWater(c.x, c.y) || Vector2.Distance(c, h.Basket) < 7f) continue;
+                    if (InWater(c.x, c.y) || UnderSlotRock(c.x, c.y) || Vector2.Distance(c, h.Basket) < 7f) continue;
                     var cell = CellAt(cells, c.x, c.y);
                     int rocks = rnd.Next(0, 3);
                     for (int k = 0; k < rocks; k++)

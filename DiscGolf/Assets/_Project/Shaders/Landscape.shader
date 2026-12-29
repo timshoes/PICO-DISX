@@ -247,7 +247,9 @@ Shader "DiscGolf/Landscape"
                         half red = sand;
                         half jitter = big * 0.25;
                         half dryTan = (base.r > base.g * 1.06 && mx > 0.42) ? 1.0 : 0.0;   // pale warm ground is desert, not forest litter
-                        layerA = (red > 0.45 + jitter || dryTan > 0.5) ? 2.0 : (green > 0.3 + jitter ? 0.0 : 3.0);
+                        // Forest litter only where the ground is really dark: a mid-tone between grass and
+                        // pale soil took it too, and showed as a thin dark crack along every edge.
+                        layerA = (red > 0.45 + jitter || dryTan > 0.5) ? 2.0 : (green > 0.3 + jitter ? 0.0 : (mx < 0.36 ? 3.0 : 2.0));
                         layerB = red > 0.45 ? 5.0 : (green > 0.25 ? 6.0 : 4.0);
                         half tBase = max(steep * 1.6 - 0.2, grey * (1.0 - green) * 0.9);
                         // The jitter only moves an edge that is there: on open meadow it used to blend in

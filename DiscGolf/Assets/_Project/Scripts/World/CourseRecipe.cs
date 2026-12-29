@@ -19,7 +19,7 @@ namespace DiscGolf.World
     }
 
     /// <summary>The main shot-maker in a hole's lane.</summary>
-    public enum Centrepiece { None, Arch, DoubleArch, Window, Tunnel, TreeGap, Bridge }
+    public enum Centrepiece { None, Arch, DoubleArch, Window, Tunnel, TreeGap, Bridge, Erratics, Gateway }
 
     /// <summary>
     /// One hole: where it is, how long, what it plays through. Positions are in course space
@@ -82,14 +82,14 @@ namespace DiscGolf.World
             var c = new CourseRecipe();
             void Add(Area a, Centrepiece cp, float min, float max, int boulders, bool guard)
                 => c.Holes.Add(new HoleRecipe { Number = c.Holes.Count + 1, Area = a, Centrepiece = cp, Length = F(min, max), Boulders = boulders, GuardBoulder = guard });
-            Add(Area.Meadow, Centrepiece.Arch, 48f, 60f, 3, false);
+            Add(Area.Meadow, Centrepiece.Erratics, 48f, 60f, 3, false);
             Add(Area.RedRock, Centrepiece.DoubleArch, 60f, 80f, 4, false);
             Add(Area.Pool, Centrepiece.Window, 45f, 58f, 2, true);
             Add(Area.Sequoia, Centrepiece.TreeGap, 70f, 95f, 2, false);
             Add(Area.Stream, Centrepiece.Bridge, 55f, 75f, 3, false);
             Add(Area.SlotCanyon, Centrepiece.None, 65f, 85f, 2, false);
             Add(Area.DesertRiver, Centrepiece.Arch, 85f, 110f, 3, true);
-            Add(Area.Falls, Centrepiece.Tunnel, 55f, 70f, 3, false);
+            Add(Area.Falls, Centrepiece.Gateway, 55f, 70f, 3, false);
             Add(Area.Overlook, Centrepiece.Window, 70f, 95f, 4, true);
             return c;
         }

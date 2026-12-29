@@ -131,8 +131,8 @@ namespace DiscGolf.World
             };
             // Each tree its own green: some bluer (firs), some yellower (pines); new growth paler.
             float hue = R(), dry = R() * 0.06f;
-            Color baseTint = Color.Lerp(new Color(0.17f, 0.26f, 0.19f), new Color(0.22f, 0.27f, 0.14f), hue);
-            Color tipTint = Color.Lerp(new Color(0.30f, 0.42f, 0.30f), new Color(0.38f, 0.44f, 0.22f), hue) + new Color(dry, dry * 0.6f, 0f);
+            Color baseTint = Color.Lerp(new Color(0.21f, 0.32f, 0.23f), new Color(0.27f, 0.33f, 0.17f), hue);
+            Color tipTint = Color.Lerp(new Color(0.38f, 0.52f, 0.37f), new Color(0.46f, 0.54f, 0.27f), hue) + new Color(dry, dry * 0.6f, 0f);
             float y0 = height * (0.16f + R() * 0.12f), spin = R() * 6.3f;
             for (float y = y0; y < height - 0.5f; y += (0.42f + R() * 0.2f) * Mathf.Sqrt(sizeScale))
             {
@@ -156,19 +156,20 @@ namespace DiscGolf.World
                     // big card. ConiferDetail sets the sprays per metre (fewer on Quest 2).
                     Vector3 sag = Vector3.down * len * 0.12f;
                     Limb(v, c, t, b, b + d * len * 0.95f + sag, 0.032f * Mathf.Sqrt(sizeScale) * (1.1f - f * 0.6f), 0.006f, bark * 0.8f);
-                    int m = Mathf.Clamp(Mathf.RoundToInt(len / (0.38f / ConiferDetail)), 1, 10);
+                    int m = Mathf.Clamp(Mathf.RoundToInt(len / (0.27f / ConiferDetail)), 1, 14);
                     for (int s2 = 0; s2 < m; s2++)
                     {
                         float u = (s2 + 0.6f) / (m + 0.4f);
                         Vector3 at = b + d * len * 0.95f * u + sag * u * u;
                         float sideSign = s2 % 2 == 0 ? 1f : -1f;
                         Vector3 sd = (Quaternion.AngleAxis(sideSign * (38f + R() * 22f), Vector3.up) * d + Vector3.down * (0.08f + 0.15f * R())).normalized;
-                        float sl = (1.0f + 0.5f * R()) * (1f - 0.35f * u) * Mathf.Sqrt(sizeScale) * (1.2f - f * 0.4f);
+                        // Short sprays, many of them: a mass of needles, not big fronds.
+                        float sl = (0.62f + 0.3f * R()) * (1f - 0.3f * u) * Mathf.Sqrt(sizeScale) * (1.2f - f * 0.4f);
                         int tile = R() < 0.3f ? SequoiaSpray : FirSpray;
                         Color cs = Color.Lerp(cb, ct, 0.25f + 0.5f * u); cs.a = 0.3f + 0.5f * u;
                         { float rl = (R() - 0.5f) * 50f; cards.Add(at - sd * 0.1f, sd, Across(sd, rl), sl, sl * 0.7f, tile, cs, ct, 0.03f); if (ConiferDetail > 0.8f && R() < 0.6f) cards.Add(at - sd * 0.1f, (sd + Vector3.down * 0.2f).normalized, Across(sd, rl + 75f), sl * 0.85f, sl * 0.55f, FirSpray, cs, ct, 0.03f); }
                     }
-                    float tl = (1.1f + 0.4f * R()) * Mathf.Sqrt(sizeScale);
+                    float tl = (0.75f + 0.3f * R()) * Mathf.Sqrt(sizeScale);
                     Vector3 tipAt = b + d * len * 0.9f + sag;
                     cards.Add(tipAt, (d + Vector3.down * 0.1f).normalized, Across(d, (R() - 0.5f) * 30f), tl, tl * 0.6f, FirSpray, Color.Lerp(cb, ct, 0.6f), ct, 0.035f);
                     if (R() < 0.5f * ConiferDetail)

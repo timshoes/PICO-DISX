@@ -58,7 +58,7 @@ namespace DiscGolf.World
                 float x = Mathf.Lerp(lo.x, hi.x, R()), z = Mathf.Lerp(lo.y, hi.y, R());
                 var hole = Course.Nearest(x, z, out float dist, out _);
                 if (hole == null || dist > 38f) continue;
-                if (InWater(x, z)) continue;
+                if (InWater(x, z) || UnderSlotRock(x, z)) continue;
                 float fair = FairwayWeight(x, z);
                 if (fair > 0.8f) continue;                          // the mown fairway
                 // Denser just off the fairway edge, thinning out into the trees.
@@ -77,7 +77,7 @@ namespace DiscGolf.World
                     if (R() > 0.35f) continue;
                     Clump(b, at, rnd, 9, 0.35f, 0.6f, new Color(0.55f, 0.50f, 0.28f, 0.5f), new Color(0.86f, 0.78f, 0.48f, 1f), 0.25f);
                 }
-                else if (hole.Area == Area.Sequoia && R() < 0.5f)
+                else if ((hole.Area == Area.Sequoia && R() < 0.65f) || ((hole.Area == Area.Falls || hole.Area == Area.Stream || hole.Area == Area.Pool) && dist > 10f && R() < 0.25f))
                     Fern(b, at, rnd);
                 else
                 {
@@ -89,15 +89,16 @@ namespace DiscGolf.World
                     // Wildflowers grow in drifts of one kind, thickest in a drift's heart, as in a real
                     // meadow; a few in the wetter areas, most in the open meadows.
                     float areaShare = hole.Area == Area.Meadow || hole.Area == Area.Overlook ? 1f
-                        : (hole.Area == Area.Falls || hole.Area == Area.Pool || hole.Area == Area.Stream ? 0.45f : 0.15f);
+                        : (hole.Area == Area.Falls || hole.Area == Area.Pool || hole.Area == Area.Stream ? 0.6f : 0.3f);
                     float drift = FlowerDrift(x, z) * areaShare * flowers;
-                    if (drift > 0.02f && R() < drift * 1.4f)
+                    if (drift > 0.02f && R() < drift * 2.4f)
                     {
                         Color petal = DriftColour(x, z, hole.Area, R());
-                        for (int k = 0, m = 2 + rnd.Next(3 + Mathf.RoundToInt(drift * 4f)); k < m; k++)
+                        for (int k = 0, m = 3 + rnd.Next(4 + Mathf.RoundToInt(drift * 6f)); k < m; k++)
                         {
                             Color pk = Color.Lerp(petal, petal * 0.85f, R());
-                            Flower(b, at + new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.7f, rnd, tall * (0.75f + 0.45f * R()), pk);
+                            // Standing just above the grass field round the player, so the drifts read.
+                            Flower(b, at + new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.9f, rnd, Mathf.Max(0.42f + 0.12f * R(), tall * (0.95f + 0.4f * R())), pk);
                             flowersPlaced++;
                         }
                     }
@@ -138,7 +139,7 @@ namespace DiscGolf.World
                     Vector2 rel = q - (h.Tee - h.Direction * 0.6f);
                     float fwd = Vector2.Dot(rel, h.Direction), sideD = Mathf.Abs(rel.x * h.Direction.y - rel.y * h.Direction.x);
                     if (Mathf.Abs(fwd) < 2.2f && sideD < 1.2f) continue;          // the pad
-                    if (InWater(q.x, q.y)) continue;
+                    if (InWater(q.x, q.y) || UnderSlotRock(q.x, q.y)) continue;
                     float y = HeightAt(q.x, q.y);
                     Color ground = GroundColor(q.x, q.y, y, Vector3.up, 1f);
                     var key = new Vector2Int(Mathf.FloorToInt(q.x / cell), Mathf.FloorToInt(q.y / cell));
@@ -223,7 +224,7 @@ namespace DiscGolf.World
             Tri(b, at + new Vector3(-0.008f, 0f, 0f), at + new Vector3(0.008f, 0f, 0f), top, stem, stem, stem);
             petal.a = 1f;
             Color centre = Color.Lerp(petal, new Color(0.95f, 0.75f, 0.2f), 0.5f); centre.a = 1f;
-            float r = 0.06f + (float)rnd.NextDouble() * 0.05f;   // big enough to read from a few metres
+            float r = 0.07f + (float)rnd.NextDouble() * 0.05f;   // big enough to read from a few metres
             float spin = (float)rnd.NextDouble() * 6f;
             for (int i = 0; i < 5; i++)
             {

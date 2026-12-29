@@ -101,7 +101,7 @@ namespace DiscGolf.World
         [Tooltip("Height of the long grass beside the fairways, times normal. Clamped 0.6 to 1.6.")]
         public float GrassHeight = 1f;
         [Tooltip("How many wildflowers, in drifts off the fairways, 0 to 1.")]
-        public float FlowerDensity = 0.6f;
+        public float FlowerDensity = 0.8f;
         [Tooltip("How strongly gusts run across the grass in waves, 0 to 1 (trunks and limbs never move).")]
         public float WindWaves = 0.6f;
 
@@ -181,7 +181,7 @@ namespace DiscGolf.World
             w.RockStreaks = F(0.45f, 0.8f);
             w.RockMoss = F(0.3f, 0.6f);
             w.GrassHeight = F(0.85f, 1.25f);
-            w.FlowerDensity = F(0.45f, 0.8f);
+            w.FlowerDensity = F(0.7f, 0.95f);
             w.WaterTint = F(0.3f, 0.75f);
             return w;
         }

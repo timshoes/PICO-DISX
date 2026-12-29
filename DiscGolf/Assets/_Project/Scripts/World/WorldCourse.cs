@@ -36,6 +36,9 @@ namespace DiscGolf.World
                     float SideClear(float side) { Vector2 q = at + Side(h) * (side * 22f); return Mathf.Abs(q.x - RiverX(q.y)); }
                     if (SideClear(-h.FeatureSide) > SideClear(h.FeatureSide) + 4f) h.FeatureSide = -h.FeatureSide;
                 }
+            // ...and the falls never lie over another hole's tee or basket.
+            foreach (var h in Course.Holes)
+                if (h.Area == Area.Falls) h.FeatureSide = FallsSide(h);
             Debug.Log("[DISX] Course: " + Course.Describe());
         }
 
@@ -109,6 +112,32 @@ namespace DiscGolf.World
         Vector2 Side(HoleRecipe h) => new Vector2(h.Direction.y, -h.Direction.x);  // to the right of the line
         Vector2 FallsKnoll(HoleRecipe h) => h.Basket + Side(h) * (h.FeatureSide * 24f) + h.Direction * 8f;
         Vector2 FallsPool(HoleRecipe h) => h.Basket + Side(h) * (h.FeatureSide * 11f) + h.Direction * 3f;
+
+        /// <summary>
+        /// Which side of the green the falls, its pool and knoll go: the feature side, unless that
+        /// puts the pool or the knoll near another hole's tee or basket (on seed 5 the pool lay over
+        /// the next tee); then the other side, whichever is clearer.
+        /// </summary>
+        float FallsSide(HoleRecipe h)   // once, in PrepareCourse
+        {
+            float Clearance(float sgn)
+            {
+                Vector2 pool = h.Basket + Side(h) * (sgn * 11f) + h.Direction * 3f, knoll = h.Basket + Side(h) * (sgn * 24f) + h.Direction * 8f;
+                float best = float.MaxValue;
+                foreach (var o in Course.Holes)
+                {
+                    if (o == h) continue;
+                    foreach (var q in new[] { o.Tee, o.Basket })
+                        best = Mathf.Min(best, Mathf.Min(Vector2.Distance(q, pool) - 4f, Vector2.Distance(q, knoll) - 10f));
+                }
+                return best;
+            }
+            float s = h.FeatureSide != 0f ? Mathf.Sign(h.FeatureSide) : 1f;
+            float a = Clearance(s);
+            if (a > 14f) return s;
+            Debug.Log($"[DISX] Falls on hole {h.Number}: {a:0} m clear on the feature side, {Clearance(-s):0} m on the other");
+            return Clearance(-s) > a ? -s : s;
+        }
         Vector2 CreekCentre(HoleRecipe h) => Vector2.Lerp(h.Tee, h.Basket, 0.5f);
         float CreekMeander(float u) => 4f * Mathf.Sin(u / 9f) + 1.5f * Mathf.Sin(u / 3.7f + 1f);
 
@@ -467,6 +496,23 @@ namespace DiscGolf.World
         Vector3 Ground(Vector2 p, float sink = 0f) => new Vector3(p.x, HeightAt(p.x, p.y) - sink, p.y);
 
         /// <summary>A spot beside the hole, <paramref name="minOff"/> to <paramref name="maxOff"/> m off the line, clear of every fairway.</summary>
+        /// <summary>Under the slot canyon's rock (its walls, tops and domes): nothing grows or stands here.</summary>
+        public bool UnderSlotRock(float x, float z)
+        {
+            if (!HasCourse) return false;
+            Vector2 p = new Vector2(x, z);
+            foreach (var h in Course.Holes)
+            {
+                if (h.Area != Area.SlotCanyon) continue;
+                Vector2 d = h.Basket - h.Tee; float len = d.magnitude; if (len < 1f) continue; d /= len;
+                float t = Vector2.Dot(p - h.Tee, d) / len;
+                if (t < 0.08f || t > 0.97f) continue;
+                float w = Mathf.Abs(Vector2.Dot(p - h.Tee, new Vector2(d.y, -d.x)));
+                if (w > 2.6f && w < 36f) return true;
+            }
+            return false;
+        }
+
         bool SpotBeside(HoleRecipe h, System.Random rnd, float minOff, float maxOff, out Vector2 spot, float alongMin = -0.1f, float alongMax = 1.15f)
         {
             for (int tries = 0; tries < 20; tries++)
@@ -474,7 +520,7 @@ namespace DiscGolf.World
                 float t = Mathf.Lerp(alongMin, alongMax, (float)rnd.NextDouble());
                 float off = Mathf.Lerp(minOff, maxOff, (float)rnd.NextDouble()) * (rnd.NextDouble() < 0.5 ? -1f : 1f);
                 spot = Vector2.Lerp(h.Tee, h.Basket, t) + Side(h) * off;
-                if (FairwayWeight(spot.x, spot.y) < 0.05f) return true;
+                if (FairwayWeight(spot.x, spot.y) < 0.05f && !UnderSlotRock(spot.x, spot.y)) return true;
             }
             spot = default;
             return false;
@@ -612,45 +658,104 @@ namespace DiscGolf.World
             }
         }
 
+        /// <summary>
+        /// Swirled slickrock: cross-bedded sandstone whose bands curve and fold across the rock, as in
+        /// the Arizona photos. Colour only, from the point's own position, so it matches wherever used.
+        /// </summary>
+        Color Slickrock(float x, float y, float z, float shade)
+        {
+            // Bands a metre or two apart on the faces (from height) and on the tops (from a warped
+            // pattern across the rock), so swirls show from beside the slot and from above it.
+            float w = Fbm(x * 0.05f + 7f, z * 0.05f, 3) * 7f;
+            float s = y * 1.4f + Mathf.Sin(x * 0.45f + w) * 2.2f + Mathf.Sin(z * 0.38f - w * 0.8f) * 2.0f + w * 1.6f;
+            float band = Mathf.Sin(s) * 0.5f + 0.5f;
+            float fine = Mathf.Sin(s * 4.3f + w) * 0.5f + 0.5f;
+            Color col = Color.Lerp(Recipe.Sandstone * 0.74f, Recipe.Sandstone * 1.18f + new Color(0.10f, 0.08f, 0.05f), band);
+            col = Color.Lerp(col, new Color(0.90f, 0.70f, 0.52f), Smooth(0.8f, 1f, band) * 0.65f);
+            col *= 0.92f + 0.08f * fine;
+            col.a = shade;
+            return col;
+        }
+
         void SlotCanyon(Transform parent, HoleRecipe h, System.Random rnd)
         {
             float phase = (float)rnd.NextDouble() * 6f;
             foreach (float sgn in new[] { -1f, 1f })
             {
-                const int cols = 64, rows = 30;
+                // Each wall is solid rock: the inner face of the slot, a rounded rim, a slickrock top
+                // running back from the edge, an outer face down to the ground and closed ends, so no
+                // thin sheet or open edge can ever show from any side.
+                const int cols = 64, rows = 30, tops = 7, outs = 6;
+                int stride = rows + 1 + tops + outs;
                 var v = new List<Vector3>(); var c = new List<Color>(); var t = new List<int>();
-                float t0 = 0.12f, t1 = 0.8f;
+                float t0 = 0.1f, t1 = 0.95f;
                 for (int i = 0; i <= cols; i++)
                 {
                     float f = i / (float)cols, along = Mathf.Lerp(t0, t1, f);
                     Vector2 mid = Vector2.Lerp(h.Tee, h.Basket, along);
+                    // The tee end is a cliff face with the slot cut into it, as a real slot's mouth; at the
+                    // far end the walls sink into the ground as long slickrock ramps, falling away from the
+                    // player. (A flared or ramped end seen from the tee showed as a thin standing sliver.)
+                    float ends = Smooth(0.75f, 1f, f);
                     // The gap narrows and widens, flaring open at both ends.
-                    float gap = 5.2f + 2.2f * Mathf.Sin(f * Mathf.PI * 2.6f + phase + sgn) + 9f * (Smooth(0.12f, 0f, f) + Smooth(0.88f, 1f, f));
-                    float top = 15f + 7f * Fbm(f * 3f + sgn * 5f, phase, 2) - 9f * (Smooth(0.1f, 0f, f) + Smooth(0.9f, 1f, f));
-                    for (int j = 0; j <= rows + 2; j++)
+                    float gap = 5.2f + 2.2f * Mathf.Sin(f * Mathf.PI * 2.6f + phase + sgn) + 2.5f * ends;
+                    // The walls fall away at both ends into low rounded slickrock, not a cut edge.
+                    float top = Mathf.Lerp(15f + 7f * Fbm(f * 3f + sgn * 5f, phase, 2), 0.3f, ends * ends * (3f - 2f * ends));
+                    float back = 9f + 5f * Fbm(f * 2f + sgn * 9f, phase + 3f, 2);
+                    for (int j = 0; j < stride; j++)
                     {
-                        float y, off;
-                        if (j <= rows) { float g = j / (float)rows; y = Mathf.Lerp(-1f, top, g); off = gap + Mathf.Sin(g * Mathf.PI) * -0.8f + 1.1f * (Fbm(f * 9f + sgn * 3f, g * 3f + phase, 2) - 0.5f) * 2f + g * 1.5f; }
-                        else if (j == rows + 1) { y = top + 0.6f; off = gap + 5f; }
-                        else { y = -1f; off = gap + 9f; }
+                        float y, off; bool face = false;
+                        if (j <= rows)
+                        {
+                            float g = j / (float)rows; face = true;
+                            y = Mathf.Lerp(-1f, top, g);
+                            off = gap + Mathf.Sin(g * Mathf.PI) * -0.8f + 1.1f * (Fbm(f * 9f + sgn * 3f, g * 3f + phase, 2) - 0.5f) * 2f + g * 1.5f;
+                        }
+                        else if (j <= rows + tops)
+                        {
+                            // The rim rounds over, then the top slopes gently away, rolling a little.
+                            float k = (j - rows) / (float)tops;
+                            float rim = gap + 1.5f + 1.1f * (Fbm(f * 9f + sgn * 3f, 3f + phase, 2) - 0.5f) * 2f;
+                            off = rim + k * k * back + 0.6f * k;
+                            y = top + 0.4f * Mathf.Sin(k * Mathf.PI) - 1.2f * k * k + 1.2f * (Fbm(f * 6f + sgn, k * 2f + phase, 2) - 0.5f) * k;
+                        }
+                        else
+                        {
+                            float k = (j - rows - tops) / (float)outs;
+                            // Outside, the rock rolls away as a broad slickrock dome to the desert floor:
+                            // from above the slot is a crack in a plain of stone, not a pair of thin walls.
+                            off = gap + 1.5f + back + 0.6f + k * (6f + top * 0.5f);
+                            y = Mathf.Lerp(top - 1.2f, -1.2f, k * k);
+                        }
                         Vector2 p = mid + Side(h) * (sgn * off);
                         v.Add(new Vector3(p.x, y, p.y));
-                        // Swirling stripes, as in the photos: bands that bend along the wall.
-                        float band = Mathf.Sin(y * 1.5f + 2.4f * Mathf.Sin(f * 9f + y * 0.18f + phase)) * 0.5f + 0.5f;
-                        Color col = Color.Lerp(Recipe.Sandstone * 0.78f, Recipe.Sandstone * 1.22f + new Color(0.10f, 0.08f, 0.05f), band);
-                        col = Color.Lerp(col, new Color(0.86f, 0.62f, 0.44f), Smooth(0.85f, 1f, band) * 0.6f);
-                        col.a = Mathf.Lerp(0.35f, 1f, Mathf.Clamp01((y + 1f) / (top + 1f)));  // dark at the floor, lit near the rim
-                        c.Add(col);
+                        float lit = face ? Mathf.Lerp(0.35f, 1f, Mathf.Clamp01((y + 1f) / (top + 1f))) : 1f;
+                        c.Add(Slickrock(p.x, y, p.y, lit));
                     }
                 }
-                int stride = rows + 3;
                 for (int i = 0; i < cols; i++)
-                    for (int j = 0; j < rows + 2; j++)
+                    for (int j = 0; j < stride - 1; j++)
                     {
                         int a = i * stride + j, b = a + 1, d = a + stride, e = d + 1;
-                        if (sgn > 0f) { t.Add(a); t.Add(b); t.Add(d); t.Add(b); t.Add(e); t.Add(d); }
+                        if (sgn < 0f) { t.Add(a); t.Add(b); t.Add(d); t.Add(b); t.Add(e); t.Add(d); }
                         else { t.Add(a); t.Add(d); t.Add(b); t.Add(b); t.Add(d); t.Add(e); }
                     }
+                // End caps: the cross-section closed with its own vertices (a sharp edge, not smoothed).
+                foreach (int i in new[] { 0, cols })
+                {
+                    int baseV = v.Count;
+                    Vector3 cen = Vector3.zero;
+                    for (int j = 0; j < stride; j++) cen += v[i * stride + j];
+                    cen /= stride;
+                    v.Add(cen); c.Add(Slickrock(cen.x, cen.y, cen.z, 0.8f));
+                    for (int j = 0; j < stride; j++) { v.Add(v[i * stride + j]); var cc = c[i * stride + j]; cc.a = 0.8f; c.Add(cc); }
+                    bool flip = (i == 0) ^ (sgn < 0f);
+                    for (int j = 0; j < stride; j++)
+                    {
+                        int a = baseV + 1 + j, b = baseV + 1 + (j + 1) % stride;
+                        if (flip) { t.Add(baseV); t.Add(a); t.Add(b); } else { t.Add(baseV); t.Add(b); t.Add(a); }
+                    }
+                }
                 var mesh = Own(new Mesh { name = "Canyon Wall" });
                 mesh.SetVertices(v); mesh.SetColors(c); mesh.SetTriangles(t, 0);
                 mesh.RecalculateNormals(); mesh.RecalculateBounds();
@@ -866,9 +971,10 @@ namespace DiscGolf.World
 
         void TeePad(Transform parent, HoleRecipe h)
         {
-            // A low stone pad at every tee, so the next hole is easy to find.
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = $"Tee Pad {h.Number}";
+            // A low stone pad at every tee, so the next hole is easy to find: plain grey concrete
+            // with a bit of grain (Tim), set into the ground, its edges bevelled and chipped, with
+            // soil and grass worked into the rim and a lighter worn patch where players stand.
+            var go = new GameObject($"Tee Pad {h.Number}");
             go.transform.SetParent(parent, false);
             Vector2 c = h.Tee - h.Direction * 0.6f;
             // Sit on the highest corner, so the ground never shows through the pad.
@@ -878,14 +984,74 @@ namespace DiscGolf.World
                 top = Mathf.Max(top, HeightAt(q.x, q.y));
             go.transform.localPosition = new Vector3(c.x, top - 0.06f, c.y);
             go.transform.localRotation = Quaternion.Euler(0f, Mathf.Atan2(h.Direction.x, h.Direction.y) * Mathf.Rad2Deg, 0f);
-            go.transform.localScale = new Vector3(1.8f, 0.2f, 3.6f);
-            var mesh = Own(Object.Instantiate(go.GetComponent<MeshFilter>().sharedMesh));
-            var cols = new Color[mesh.vertexCount];
-            for (int i = 0; i < cols.Length; i++) cols[i] = new Color(0.51f, 0.52f, 0.53f, 0.9f);   // Tim: a simple grey with a bit of grain
-            mesh.colors = cols;
+            var box = go.AddComponent<BoxCollider>();
+            box.size = new Vector3(1.8f, 0.2f, 3.6f);
+
+            var rs = new System.Random(Recipe.Seed * 131 + h.Number * 17);
+            const int nx = 10, nz = 20;
+            const float hx = 0.9f, hz = 1.8f;
+            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
+            Color grey = new Color(0.44f, 0.45f, 0.46f, 0.9f), dirt = new Color(0.36f, 0.31f, 0.24f, 0.9f), worn = new Color(0.50f, 0.50f, 0.49f, 0.9f);
+            // A few chips knocked out of the edge, and where soil has crept on.
+            var chips = new List<Vector3>();
+            for (int k = 0; k < 5; k++)
+            {
+                float a = (float)rs.NextDouble() * 4f;
+                Vector2 e = a < 1f ? new Vector2(Mathf.Lerp(-hx, hx, a), -hz) : a < 2f ? new Vector2(hx, Mathf.Lerp(-hz, hz, a - 1f)) : a < 3f ? new Vector2(Mathf.Lerp(hx, -hx, a - 2f), hz) : new Vector2(-hx, Mathf.Lerp(hz, -hz, a - 3f));
+                chips.Add(new Vector3(e.x, e.y, 0.06f + (float)rs.NextDouble() * 0.12f));
+            }
+            for (int j = 0; j <= nz; j++)
+                for (int i = 0; i <= nx; i++)
+                {
+                    float x = Mathf.Lerp(-hx, hx, i / (float)nx), z = Mathf.Lerp(-hz, hz, j / (float)nz);
+                    float edge = Mathf.Min(hx - Mathf.Abs(x), hz - Mathf.Abs(z));
+                    float y = 0.1f - 0.035f * (1f - Mathf.Clamp01(edge / 0.09f));   // bevelled edge
+                    float chip = 0f;
+                    foreach (var ch in chips) chip = Mathf.Max(chip, 1f - Mathf.Clamp01(new Vector2(x - ch.x, z - ch.y).magnitude / ch.z));
+                    y -= chip * 0.05f;
+                    v.Add(new Vector3(x, y, z));
+                    float n = Fbm(x * 3f + h.Number * 5f, z * 3f, 2);
+                    Color cc = Color.Lerp(grey, worn, (1f - Mathf.Clamp01(new Vector2(x * 1.6f, z + 0.9f).magnitude / 1.3f)) * 0.7f);   // polished where players stand
+                    cc = Color.Lerp(cc, grey * 0.9f, Smooth(0.55f, 0.75f, n) * 0.4f);                                                 // weathering
+                    cc = Color.Lerp(cc, dirt, Mathf.Max(chip, (1f - Mathf.Clamp01(edge / (0.06f + 0.12f * n))) * 0.75f));               // soil in the rim
+                    col.Add(cc);
+                }
+            int w = nx + 1;
+            for (int j = 0; j < nz; j++)
+                for (int i = 0; i < nx; i++)
+                {
+                    int a = j * w + i;
+                    t.Add(a); t.Add(a + w); t.Add(a + 1); t.Add(a + 1); t.Add(a + w); t.Add(a + w + 1);
+                }
+            // The sides, a little rough, going down into the ground.
+            var ring = new List<int>();
+            for (int i = 0; i <= nx; i++) ring.Add(i);
+            for (int j = 1; j <= nz; j++) ring.Add(j * w + nx);
+            for (int i = nx - 1; i >= 0; i--) ring.Add(nz * w + i);
+            for (int j = nz - 1; j >= 1; j--) ring.Add(j * w);
+            int b0 = v.Count;
+            foreach (int r in ring)
+            {
+                var p = v[r];
+                Vector3 o = new Vector3(Mathf.Sign(p.x) * (Mathf.Abs(p.x) >= hx - 1e-3f ? 1f : 0f), 0f, Mathf.Sign(p.z) * (Mathf.Abs(p.z) >= hz - 1e-3f ? 1f : 0f));
+                v.Add(p - Vector3.up * 0.02f); col.Add(dirt);
+                v.Add(new Vector3(p.x, -0.35f, p.z) + o * 0.03f); col.Add(dirt * 0.8f);
+            }
+            for (int k = 0; k < ring.Count; k++)
+            {
+                int k2 = (k + 1) % ring.Count;
+                int a = ring[k], b = ring[k2], a2 = b0 + k * 2, b2 = b0 + k2 * 2;
+                // top edge to its own copy (a sharp corner), then the side down
+                t.Add(a); t.Add(b); t.Add(a2); t.Add(b); t.Add(b2); t.Add(a2);
+                t.Add(a2); t.Add(b2); t.Add(a2 + 1); t.Add(b2); t.Add(b2 + 1); t.Add(a2 + 1);
+            }
+            var mesh = Own(new Mesh { name = "Tee Pad" });
+            mesh.SetVertices(v); mesh.SetColors(col); mesh.SetTriangles(t, 0);
+            mesh.RecalculateNormals(); mesh.RecalculateBounds();
             Shapes.Tag(mesh, true, _ => Shapes.Plain);   // plain grey concrete; the fine detail noise gives it grain
-            go.GetComponent<MeshFilter>().sharedMesh = mesh;
-            go.GetComponent<MeshRenderer>().sharedMaterial = LandscapeMaterial;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = LandscapeMaterial;
         }
 
     }

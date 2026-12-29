@@ -129,9 +129,10 @@ namespace DiscGolf.World
                     float span = 3f + R() * 1.2f;
                     Vector3 at = tee + dir * (len * t);
                     float shift = (R() - 0.5f) * 3f;
-                    Piece("Red Arch", Shapes.Arch(rnd.Next(), span, 1.2f, Sandstone), parent, On(at, 0.4f), face, Vector3.one, null);
+                    // Tall and narrow, standing high over the red sand: nothing like the low arches elsewhere.
+                    Piece("Red Arch", Shapes.Arch(rnd.Next(), span, 1.2f, Sandstone), parent, On(at, 0.4f), face, new Vector3(1f, 1.9f, 1f), null);
                     Vector3 at2 = at + dir * (7f + R() * 4f) + side * shift;
-                    Piece("Red Arch Beyond", Shapes.Arch(rnd.Next(), span * 1.25f, 1.4f, Sandstone * 0.95f), parent, On(at2, 0.4f), face * Quaternion.Euler(0f, (R() - 0.5f) * 18f, 0f), Vector3.one, null);
+                    Piece("Red Arch Beyond", Shapes.Arch(rnd.Next(), span * 1.25f, 1.4f, Sandstone * 0.95f), parent, On(at2, 0.4f), face * Quaternion.Euler(0f, (R() - 0.5f) * 18f, 0f), new Vector3(1f, 1.6f, 1f), null);
                     Occupied.Add(at); Occupied.Add(at2);
                     parts.Add("a double arch");
                     break;
@@ -181,14 +182,56 @@ namespace DiscGolf.World
                 }
                 case Centrepiece.Arch:
                 {
-                    float span = 2.8f + R() * 1.4f;
+                    // In the desert it is a long, low natural bridge over the dry wash.
+                    bool bridge = hole.Area == Area.DesertRiver;
+                    float span = bridge ? 6.5f + R() * 2f : 2.8f + R() * 1.4f;
                     Vector3 at = tee + dir * (len * t) + side * ((R() - 0.5f) * 1.5f);
-                    Piece("Lane Arch", Shapes.Arch(rnd.Next(), span, 1f + R() * 0.6f, Sandstone), parent, On(at, 0.4f), face * Quaternion.Euler(0f, (R() - 0.5f) * 20f, 0f), Vector3.one, null);
+                    Piece(bridge ? "Natural Bridge" : "Lane Arch", Shapes.Arch(rnd.Next(), span, (bridge ? 1.6f : 1f) + R() * 0.6f, Sandstone), parent, On(at, 0.4f), face * Quaternion.Euler(0f, (R() - 0.5f) * 20f, 0f), bridge ? new Vector3(1f, 0.62f, 1f) : Vector3.one, null);
                     Occupied.Add(at + side * span); Occupied.Add(at - side * span);
-                    parts.Add("an arch to throw through");
+                    parts.Add(bridge ? "a long natural bridge to throw under" : "an arch to throw through");
                     break;
                 }
                 case Centrepiece.Bridge: parts.Add("the creek and its footbridge"); break;
+                case Centrepiece.Erratics:
+                {
+                    // Two great granite boulders left by the ice, standing in the meadow either side of
+                    // the line: a gap of four or five metres to throw between, or bank off.
+                    float gap = 4.2f + R() * 1.2f;
+                    Vector3 at = tee + dir * (len * t);
+                    foreach (float sg in new[] { -1f, 1f })
+                    {
+                        float hgt = 6.5f + R() * 2.5f, wid = 4.6f + R() * 1.6f;   // the boulder shape stands about two thirds of its scale
+                        Vector3 p = at + side * sg * (gap * 0.5f + wid * 0.8f) + dir * (R() - 0.5f) * 2f;
+                        Piece("Erratic", Shapes.Boulder(rnd.Next(), Granite * (0.78f + 0.1f * R()), 4), parent, On(p, hgt * 0.12f), Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(wid, hgt, wid * (0.8f + 0.3f * R())), _bouncy);
+                        Occupied.Add(p);
+                    }
+                    // A smaller one off to the side, as erratics lie in groups.
+                    Vector3 q = at + side * (R() < 0.5f ? -1f : 1f) * (gap + 7f + R() * 4f) + dir * (3f + R() * 4f);
+                    float qs = 1.4f + R() * 0.8f;
+                    Piece("Erratic", Shapes.Boulder(rnd.Next(), Granite, 4), parent, On(q, qs * 0.15f), Quaternion.Euler(0f, R() * 360f, 0f), new Vector3(qs * 1.3f, qs, qs * 1.1f), _bouncy);
+                    Occupied.Add(q);
+                    parts.Add("a gap between two great granite boulders");
+                    break;
+                }
+                case Centrepiece.Gateway:
+                {
+                    // A granite gateway: two tall slabs leaning together with a boulder wedged between
+                    // their tops, an opening about three metres wide to throw through.
+                    float gap = 2.8f + R() * 0.6f;
+                    Vector3 at = tee + dir * (len * t) + side * ((R() - 0.5f) * 1.2f);
+                    float hgt = 6.2f + R() * 1.2f;
+                    foreach (float sg in new[] { -1f, 1f })
+                    {
+                        Vector3 p = at + side * sg * (gap * 0.5f + 1.75f);
+                        Quaternion lean = face * Quaternion.Euler(0f, (R() - 0.5f) * 10f, sg * (7f + R() * 4f));
+                        Piece("Gateway Slab", Shapes.Boulder(rnd.Next(), Granite * (0.9f + 0.1f * R()), 4), parent, On(p, 0f) + Vector3.up * hgt * 0.2f, lean, new Vector3(2.4f, hgt, 3.6f + R() * 0.8f), _bouncy);
+                    }
+                    float cap = gap + 1.4f;
+                    Piece("Gateway Chockstone", Shapes.Boulder(rnd.Next(), Granite * 0.97f, 4), parent, On(at, 0f) + Vector3.up * (hgt * 0.6f + 0.5f), face * Quaternion.Euler(0f, R() * 40f, 0f), new Vector3(cap, cap * 0.62f, cap * 0.8f), _bouncy);
+                    Occupied.Add(at + side * gap); Occupied.Add(at - side * gap);
+                    parts.Add("a granite gateway to throw through");
+                    break;
+                }
             }
 
             // Bank-shot boulders flanking the line past the centrepiece.
