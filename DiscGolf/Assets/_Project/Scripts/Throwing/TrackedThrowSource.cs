@@ -120,7 +120,7 @@ namespace DiscGolf.Throwing
             {
                 // Out of sight: the disc waits in the hand until it is seen again, or is let go.
                 if (Held == null) return;
-                _goneFor = IsAvailable ? 0f : _goneFor + Time.deltaTime;
+                _goneFor = IsAvailable || Mode != ThrowInputMode.Controller ? 0f : _goneFor + Time.deltaTime;
                 if (_goneFor > 2.5f) { _goneFor = 0f; _gripLatched = false; DropHeld("nothing in the hand any more"); Hub.Tell("The controller is off, so the disc went back in the bag."); return; }
                 var lost = Judge.Step(now, false, !_gripLatched, bodyFwd);
                 if (lost.Kind != ReleaseJudge.Kind.None) Release(lost);
@@ -323,6 +323,7 @@ namespace DiscGolf.Throwing
                 WobbleDegrees = ThrowMath.WobbleFrom(d.Turn, d.DiscUp, spin),
                 Type = type,
                 Source = Mode,
+                OnTheGreen = OnTheGreen(disc),
                 LateBy = d.LateBy,
                 WristRps = wrist,
             };
@@ -337,8 +338,11 @@ namespace DiscGolf.Throwing
         bool TowardBasket(Vector3 flat) =>
             Hub.Basket != null && Vector3.Angle(flat, Vector3.ProjectOnPlane(Hub.Basket.position - _lastGrabPoint, Vector3.up)) < 90f;
 
-        bool IsPutt(DiscFlight disc, float speed) =>
-            speed < ThrowMath.PuttMaxSpeed || (disc.Spec != null && disc.Spec.Speed <= 3f && Hub.Basket != null &&
+        bool IsPutt(DiscFlight disc, float speed) => speed < ThrowMath.PuttMaxSpeed || OnTheGreen(disc);
+
+        /// <summary>A putter in the hand, close to the basket.</summary>
+        bool OnTheGreen(DiscFlight disc) =>
+            (disc.Spec != null && disc.Spec.Speed <= 3f && Hub.Basket != null &&
             Vector3.ProjectOnPlane(Hub.Basket.position - _lastGrabPoint, Vector3.up).magnitude < 12f);
 
         [Header("Aim line (a guide only: it never steers the disc)")]
@@ -376,7 +380,7 @@ namespace DiscGolf.Throwing
             if (Time.time < _nextPreview) return;
             _nextPreview = Time.time + 0.1f;
             _preview.enabled = SkyAim.LineMaterial != null;
-            float speed = (_lastSpeed > 0f ? _lastSpeed : FirstPreviewSpeed) * (IsPutt(Held, 9f) ? 1f : Hub.PowerCalibration);
+            float speed = (_lastSpeed > 0f ? _lastSpeed : FirstPreviewSpeed) * (OnTheGreen(Held) ? 1f : Hub.PowerCalibration);
             float spin = ThrowMath.SpinRps(speed, ThrowType.Backhand, RightHanded);
             Vector3 dir = SkyAim.Refine(ref _previewPitch, Rig.Head.transform.forward, Held.Spec, from, speed, spin);
             var r = new ThrowRelease { Position = from, Velocity = dir * speed, RawVelocity = dir * speed, SpinRps = spin };

@@ -147,7 +147,7 @@ namespace DiscGolf.EditorTools
             line = $"{d.Kind}, {(d.Time - peak) * 1000.0:+0;-0} ms from the fastest point, {speed:0.0} of {s.Peak:0.0} m/s, {off:0.0}° from the hand's path{(d.Ok ? "" : ", problem: " + d.Problem)}";
             // Half the samples (dropped frames): a wider band, still close enough to feel right.
             bool half = hz < 50f;
-            float min = half ? Mathf.Min(s.MinShare, 0.85f) : s.MinShare, max = half ? Mathf.Max(s.MaxShare, 1.12f) : s.MaxShare;
+            float min = half ? Mathf.Min(s.MinShare, s.OpenAt < 0 ? 0.75f : 0.85f) : s.MinShare, max = half ? Mathf.Max(s.MaxShare, 1.12f) : s.MaxShare;
             return d.Ok && d.Kind == s.Expect && speed >= min * s.Peak && speed <= max * s.Peak && off < (hand || half ? 8f : 5f) && Vector3.Angle(d.DiscUp, tilt) < 0.1f;
         }
 

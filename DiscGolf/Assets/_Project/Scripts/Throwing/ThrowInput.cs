@@ -136,7 +136,7 @@ namespace DiscGolf.Throwing
             if (release.Source != ThrowInputMode.Caddie) // Caddie mode already sets its own speed
             {
                 // Putts always stay as thrown. A faster throw spins faster too, as a real one would.
-                float power = release.Type == ThrowType.Putt ? 1f : PowerCalibration;
+                float power = release.OnTheGreen ? 1f : PowerCalibration;
                 v *= power;
                 release.SpinRps *= power * SpinCalibration;
             }
