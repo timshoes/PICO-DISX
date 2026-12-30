@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using DiscGolf.Flight;
 using DiscGolf.Throwing;
@@ -120,9 +121,29 @@ namespace DiscGolf.Course
             Vector3 rest = c + Vector3.up * TrayHeight + side;
             Quaternion rot = Quaternion.AngleAxis(12f, Vector3.Cross(Vector3.up, side.sqrMagnitude > 0f ? side : Vector3.forward));
             disc.Catch(rest, rot);
+            if (isActiveAndEnabled) StartCoroutine(Settle(disc));
             Debug.Log($"[DISX] Chains: caught at {speed:0.0} m/s");
             Caught?.Invoke(disc);
             Rattled?.Invoke(disc, speed);
+        }
+
+        /// <summary>
+        /// The caught disc drops the last few centimetres into the tray and settles with a small
+        /// bounce, instead of appearing there. Only the visible disc moves; the body stays put.
+        /// </summary>
+        IEnumerator Settle(DiscFlight disc)
+        {
+            var v = disc != null ? disc.Visual : null;
+            if (v == null) yield break;
+            Vector3 home = v.localPosition;
+            for (float t = 0f; t < 0.45f; t += Time.deltaTime)
+            {
+                if (v == null) yield break;
+                float y = 0.05f * Mathf.Exp(-9f * t) * Mathf.Abs(Mathf.Cos(t * 18f));
+                v.localPosition = home + Vector3.up * y;
+                yield return null;
+            }
+            if (v != null) v.localPosition = home;
         }
     }
 }

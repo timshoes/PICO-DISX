@@ -1045,7 +1045,7 @@ namespace DiscGolf.World
             const int nx = 10, nz = 20;
             const float hx = 0.9f, hz = 1.8f;
             var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            Color grey = new Color(0.44f, 0.45f, 0.46f, 0.9f), dirt = new Color(0.36f, 0.31f, 0.24f, 0.9f), worn = new Color(0.50f, 0.50f, 0.49f, 0.9f);
+            Color grey = new Color(0.46f, 0.45f, 0.43f, 0.9f), dirt = new Color(0.36f, 0.31f, 0.24f, 0.9f), worn = new Color(0.50f, 0.50f, 0.49f, 0.9f);
             // A few chips knocked out of the edge, and where soil has crept on.
             var chips = new List<Vector3>();
             for (int k = 0; k < 5; k++)

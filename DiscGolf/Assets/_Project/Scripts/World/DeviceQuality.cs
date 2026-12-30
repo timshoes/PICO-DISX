@@ -94,6 +94,15 @@ namespace DiscGolf.World
         public static float RenderScale(Tier tier) => tier == Tier.Ultra ? 1.15f : tier == Tier.Full ? 1.2f : 1.0f;
         /// <summary>Foveation strength, 0 (off) to 1 (strongest).</summary>
         public static float Foveation(Tier tier) => tier == Tier.Ultra ? 0.66f : tier == Tier.Full ? 0.33f : 0.66f;
+        /// <summary>
+        /// Filtered (soft) sun-shadow edges where the GPU has room: soft edges also stop the stair-step
+        /// shadow edges of swaying needles and grass from crawling. Light (Quest 2) stays hard. Takes
+        /// effect only once the pipeline asset allows soft shadows and, on the headsets, once the world
+        /// shaders compile the _SHADOWS_SOFT_LOW variant that URP uses on mobile XR.
+        /// </summary>
+        public static bool SoftShadows(Tier tier) => tier != Tier.Light;
+        /// <summary>Share of the shadow distance over which shadows fade out, so they never end on a hard line.</summary>
+        public static float ShadowFade(Tier tier) => tier == Tier.Light ? 0.25f : 0.2f;
 
         /// <summary>Sets the world detail and the rendering for this device.</summary>
         public static void Apply(WorldGenerator world)
@@ -108,6 +117,7 @@ namespace DiscGolf.World
         /// <summary>Shadow distance, render scale, MSAA and foveation. Changes the pipeline asset, so tools restore it.</summary>
         public static void ApplyRendering(Tier tier)
         {
+            s_FoveationOverride = null;
             if (GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
                 urp.shadowDistance = ShadowDistance(tier);
@@ -119,8 +129,57 @@ namespace DiscGolf.World
                 urp.shadowCascadeCount = 2;
                 urp.cascade2Split = tier == Tier.Ultra ? 0.2f : 0.25f;
                 urp.mainLightShadowmapResolution = tier == Tier.Light ? 1024 : 2048;
+                urp.cascadeBorder = ShadowFade(tier);
+                var sun = RenderSettings.sun;
+                if (sun != null && sun.shadows != LightShadows.None) sun.shadows = SoftShadows(tier) ? LightShadows.Soft : LightShadows.Hard;
+                string test = Application.isEditor ? "" : ApplyTestOverrides(urp);
+                bool soft = sun != null && sun.shadows == LightShadows.Soft && urp.supportsSoftShadows;
+                Debug.Log($"[DISX] Render: {tier}: scale {urp.renderScale:0.00}, MSAA {urp.msaaSampleCount}x, HDR {(urp.supportsHDR ? "on" : "off")}, " +
+                          $"shadows {urp.shadowDistance:0} m, {urp.mainLightShadowmapResolution} px, {urp.shadowCascadeCount} cascades, " +
+                          $"{(soft ? "soft" : "hard")} edges, fade {urp.cascadeBorder * 100f:0}%{test}");
             }
             if (!Application.isEditor) ApplyFoveation(tier);
+        }
+
+        static float? s_FoveationOverride;
+
+        /// <summary>
+        /// Development builds only: a "disx_quality.txt" in the app's files folder (pushed with adb)
+        /// overrides the tier's values, so settings can be compared on the headset without a rebuild.
+        /// One "name=value" per line: renderScale, foveation, shadowDistance, shadowRes, softShadows (0 or 1).
+        /// </summary>
+        static string ApplyTestOverrides(UniversalRenderPipelineAsset urp)
+        {
+            if (!Debug.isDebugBuild) return "";
+            string path = System.IO.Path.Combine(Application.persistentDataPath, "disx_quality.txt");
+            if (!System.IO.File.Exists(path)) return "";
+            var used = new System.Text.StringBuilder();
+            try
+            {
+                foreach (var raw in System.IO.File.ReadAllLines(path))
+                {
+                    int eq = raw.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = raw.Substring(0, eq).Trim().ToLowerInvariant();
+                    if (!float.TryParse(raw.Substring(eq + 1).Trim(), System.Globalization.NumberStyles.Float,
+                                        System.Globalization.CultureInfo.InvariantCulture, out float v)) continue;
+                    switch (key)
+                    {
+                        case "renderscale": urp.renderScale = Mathf.Clamp(v, 0.7f, 1.5f); break;
+                        case "foveation": s_FoveationOverride = Mathf.Clamp01(v); break;
+                        case "shadowdistance": urp.shadowDistance = Mathf.Clamp(v, 10f, 150f); break;
+                        case "shadowres": urp.mainLightShadowmapResolution = v >= 3000f ? 4096 : v >= 1500f ? 2048 : v >= 700f ? 1024 : 512; break;
+                        case "softshadows":
+                            var sun = RenderSettings.sun;
+                            if (sun != null && sun.shadows != LightShadows.None) sun.shadows = v > 0.5f ? LightShadows.Soft : LightShadows.Hard;
+                            break;
+                        default: continue;
+                    }
+                    used.Append(' ').Append(key).Append('=').Append(v.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+            catch (System.Exception e) { return " (test overrides failed: " + e.GetType().Name + ")"; }
+            return used.Length > 0 ? "; TEST OVERRIDES from disx_quality.txt:" + used : "";
         }
 
         static readonly List<XRDisplaySubsystem> s_Displays = new List<XRDisplaySubsystem>();
@@ -132,7 +191,39 @@ namespace DiscGolf.World
         /// </summary>
         public static void ApplyFoveation(Tier tier)
         {
-            float level = Foveation(tier);
+            s_FoveationTier = tier;
+            if (!AnyDisplayRunning())
+            {
+                // The world can be built before the headset display has started, and foveation set
+                // then is lost. Try again each frame for about 15 s, then apply whatever is there.
+                if (!s_FoveationWaiting) { s_FoveationWaiting = true; s_FoveationWait = 0; Application.onBeforeRender += FoveationWhenReady; }
+                return;
+            }
+            ApplyFoveationNow(tier);
+        }
+
+        static Tier s_FoveationTier;
+        static bool s_FoveationWaiting;
+        static int s_FoveationWait;
+
+        static bool AnyDisplayRunning()
+        {
+            SubsystemManager.GetSubsystems(s_Displays);
+            foreach (var d in s_Displays) if (d.running) return true;
+            return false;
+        }
+
+        static void FoveationWhenReady()
+        {
+            if (!AnyDisplayRunning() && ++s_FoveationWait < 1000) return;
+            Application.onBeforeRender -= FoveationWhenReady;
+            s_FoveationWaiting = false;
+            ApplyFoveationNow(s_FoveationTier);
+        }
+
+        static void ApplyFoveationNow(Tier tier)
+        {
+            float level = s_FoveationOverride ?? Foveation(tier);
             string how = "none";
             SubsystemManager.GetSubsystems(s_Displays);
             foreach (var d in s_Displays)

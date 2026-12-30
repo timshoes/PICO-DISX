@@ -715,6 +715,8 @@ namespace DiscGolf.World
                     new LOD(NearTreeLodHeight, new Renderer[] { bark.GetComponent<Renderer>(), leaves.GetComponent<Renderer>() }),
                     new LOD(0.004f, new Renderer[] { solid.GetComponent<Renderer>() }),
                 });
+                // The needles dissolve in and out (Foliage shader, alpha-to-coverage) instead of popping.
+                lod.fadeMode = LODFadeMode.CrossFade; lod.animateCrossFading = true;
                 lod.RecalculateBounds();
                 if (++cells % 6 == 0) yield return null;
             }

@@ -10,7 +10,7 @@ namespace DiscGolf.World
     /// Distances are metres in course space: the first tee is at the origin and play runs toward +z.
     /// </summary>
     [Serializable]
-    public class WorldRecipe
+    public partial class WorldRecipe
     {
         [Tooltip("Changes every random choice: same seed, same world.")]
         public int Seed = 1;

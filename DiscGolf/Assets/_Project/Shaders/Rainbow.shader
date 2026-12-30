@@ -21,8 +21,9 @@ Shader "DiscGolf/Rainbow"
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
-            CBUFFER_START(UnityPerMaterial) float _Strength; CBUFFER_END
-            float4 _DisxWater;   // w: rainbow strength from the recipe (0: not set, use the material alone)
+            // (_HazeColor and _HazeDistance are only here because LandscapeCommon expects them.)
+            CBUFFER_START(UnityPerMaterial) float _Strength; float4 _HazeColor; float _HazeDistance; CBUFFER_END
+            #include "LandscapeCommon.hlsl"   // _DisxWater (w: rainbow strength from the recipe), the land map, cloud shade
             struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; float3 positionWS : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             V vert(A v)
@@ -56,6 +57,9 @@ Shader "DiscGolf/Rainbow"
                 // Only where the spray is thick: the bow comes and goes along its length, drifting.
                 mist *= 0.55 + 0.45 * sin(i.uv.x * 9.0 + _Time.y * 0.35) * sin(i.uv.x * 4.3 - i.uv.y * 3.0 + _Time.y * 0.21);
                 half s = _Strength * (_DisxWater.w > 0.0 ? _DisxWater.w * 1.2 : 1.0);
+                // A bow needs sunlit drops: it fades while a cloud's shadow passes over the spray, and
+                // mostly goes where a cliff shades it (kept a little so a seed never loses it entirely).
+                s *= lerp(0.3, 1.0, LandAtWorld(i.positionWS).r) * DisxCloudShade(i.positionWS);
                 return half4(bow * mist * s * sun.color, 0);
             }
             ENDHLSL

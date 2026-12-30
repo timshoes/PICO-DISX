@@ -194,7 +194,9 @@ namespace DiscGolf.Course
             if (_wordTime > life) { _word.gameObject.SetActive(false); _wordTime = -1f; return; }
             float dist = Vector3.Distance(eye, _wordBase);
             // Grows in, rises slowly, fades out; sized for the distance so it reads from the tee.
-            float grow = Mathf.SmoothStep(0f, 1f, _wordTime / 0.5f);
+            // Eases out with a slight swell past full size and back: settles, doesn't pop.
+            float g = Mathf.Clamp01(_wordTime / 0.6f);
+            float grow = 1f - (1f - g) * (1f - g) * (1f - g) + Mathf.Sin(g * Mathf.PI) * 0.06f;
             float fade = 1f - Mathf.SmoothStep(0f, 1f, (_wordTime - (life - 1f)) / 1f);
             _word.transform.position = _wordBase + Vector3.up * (_wordTime * 0.4f);
             _word.transform.rotation = Quaternion.LookRotation(_word.transform.position - eye, Vector3.up);
@@ -216,6 +218,11 @@ namespace DiscGolf.Course
             _audio.clip = AudioSynth.Celebration(level, diff <= -2);
             _audio.volume = level == 2 ? 0.9f : level == 1 ? 0.6f : 0.35f;
             _audio.Play();
+            // The nature sounds step back while the chime plays, and the hand feels it: one soft
+            // pulse, or a rising three for a birdie or better.
+            WorldAudio.Duck(level == 2 ? 3.5f : 2.5f);
+            WorldAudio.Rumble(0.05f, 0.25f, 0.05f);
+            if (level == 2) { WorldAudio.Rumble(0.2f, 0.32f, 0.05f); WorldAudio.Rumble(0.35f, 0.4f, 0.07f); }
         }
     }
 }

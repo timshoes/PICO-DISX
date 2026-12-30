@@ -54,7 +54,7 @@ namespace DiscGolf.EditorTools
             var urp = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
             float oldShadow = urp != null ? urp.shadowDistance : 0f, oldScale = urp != null ? urp.renderScale : 1f;
             int oldCascades = urp != null ? urp.shadowCascadeCount : 1, oldRes = urp != null ? urp.mainLightShadowmapResolution : 1024;
-            float oldSplit = urp != null ? urp.cascade2Split : 0.25f;
+            float oldSplit = urp != null ? urp.cascade2Split : 0.25f, oldBorder = urp != null ? urp.cascadeBorder : 0.2f;
             DeviceQuality.Forced = tier;
             try
             {
@@ -71,7 +71,7 @@ namespace DiscGolf.EditorTools
             finally
             {
                 DeviceQuality.Forced = null;
-                if (urp != null) { urp.shadowDistance = oldShadow; urp.renderScale = oldScale; urp.shadowCascadeCount = oldCascades; urp.mainLightShadowmapResolution = oldRes; urp.cascade2Split = oldSplit; }
+                if (urp != null) { urp.shadowDistance = oldShadow; urp.renderScale = oldScale; urp.shadowCascadeCount = oldCascades; urp.mainLightShadowmapResolution = oldRes; urp.cascade2Split = oldSplit; urp.cascadeBorder = oldBorder; }
                 Object.DestroyImmediate(camGo);
             }
         }

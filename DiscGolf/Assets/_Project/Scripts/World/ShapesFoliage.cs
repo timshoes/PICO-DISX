@@ -134,6 +134,7 @@ namespace DiscGolf.World
             Color baseTint = Color.Lerp(new Color(0.16f, 0.27f, 0.21f), new Color(0.22f, 0.29f, 0.15f), hue);   // deep inside the crown
             Color tipTint = Color.Lerp(new Color(0.31f, 0.46f, 0.34f), new Color(0.39f, 0.48f, 0.24f), hue) + new Color(dry, dry * 0.6f, 0f);
             float y0 = height * (0.16f + R() * 0.12f), spin = R() * 6.3f;
+            bool lightTier = ConiferDetail < 0.8f;   // Quest 2 / emulator: fewer, larger sprays
             for (float y = y0; y < height - 0.5f; y += (0.42f + R() * 0.2f) * Mathf.Sqrt(sizeScale))
             {
                 float f = (y - y0) / (height - y0);
@@ -168,8 +169,25 @@ namespace DiscGolf.World
                         // Fewer sprays on Quest 2: make each one larger so the crown still reads full, not a skeleton.
                         sl *= Mathf.Lerp(1.4f, 1f, Mathf.InverseLerp(0.6f, 1f, ConiferDetail));
                         int tile = R() < 0.3f ? SequoiaSpray : FirSpray;
+                        if (lightTier) tile = FirSpray;   // the dense spray: the open sequoia one reads as bare twigs when sprays are few
                         Color cs = Color.Lerp(cb, ct, 0.25f + 0.5f * u); cs.a = 0.3f + 0.5f * u;
-                        { float rl = (R() - 0.5f) * 50f; cards.Add(at - sd * 0.1f, sd, Across(sd, rl), sl, sl * 0.7f, tile, cs, ct, 0.03f); if (ConiferDetail > 0.8f && R() < 0.6f) cards.Add(at - sd * 0.1f, (sd + Vector3.down * 0.2f).normalized, Across(sd, rl + 75f), sl * 0.85f, sl * 0.55f, FirSpray, cs, ct, 0.03f); }
+                        {
+                            float rl = (R() - 0.5f) * 50f;
+                            cards.Add(at - sd * 0.1f, sd, Across(sd, rl), sl, sl * 0.7f, tile, cs, ct, 0.03f);
+                            // A second spray crossing the first gives the branch depth from any side
+                            // (a single card seen edge-on vanishes). Fewer on Light.
+                            if (lightTier ? R() < 0.25f : R() < 0.6f)
+                                cards.Add(at - sd * 0.1f, (sd + Vector3.down * 0.2f).normalized, Across(sd, rl + 75f), sl * 0.85f, sl * 0.55f, FirSpray, cs, ct, 0.03f);
+                        }
+                    }
+                    if (lightTier)
+                    {
+                        // Light only: one broad, nearly flat spray along the whole limb, under the
+                        // others, so with fewer sprays the bough still reads as a full, layered fir
+                        // branch (from below and above), not a bare limb with a few leaves on it.
+                        Vector3 md = (d * len + sag * 0.5f).normalized;
+                        Color mb = cb; mb.a = 0.2f + 0.3f * f;
+                        cards.Add(b + d * 0.1f - Vector3.up * 0.04f, md, Across(md, (R() - 0.5f) * 30f), len * 1.0f, len * 0.6f, FirSpray, mb, Color.Lerp(cb, ct, 0.7f), 0.02f);
                     }
                     float tl = (0.75f + 0.3f * R()) * Mathf.Sqrt(sizeScale);
                     tl *= Mathf.Lerp(1.3f, 1f, Mathf.InverseLerp(0.6f, 1f, ConiferDetail));

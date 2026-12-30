@@ -23,6 +23,9 @@ float _DisxCloud;       // cloud cover 0..1 (0: not set, use the material)
 float4 _DisxSurface;    // x: rock streaks, y: moss, z: wet ground, w: litter (0 when not set)
 float4 _DisxWater;      // x: clarity, y: tint (0 blue .. 1 green), z: foam, w: rainbow (0 when not set)
 float _DisxDebug;       // snapshots only: 1 albedo, 2 direct light, 3 sky light
+float _DisxCloudShadow; // strength of drifting cloud shadows on the ground, 0..1 (0: off)
+float2 _DisxCloudDrift; // cloud drift, m/s in world x,z
+float4 _DisxLight;      // x: bounce light, y: specular sheen (0 off: Light tier), z: occlusion depth, w: 1 once set
 
 half4 LandAt(float3 positionCourse)
 {
@@ -49,6 +52,42 @@ half SkyOpen(half4 land)
     return lerp(0.55, 1.0, land.g);
 }
 
+// Drifting cloud shadows: soft, large (around 150 m), slow; 1 in sun, down to 1 - strength under
+// a cloud. Value noise only, so it costs a few ALU and no texture. Multiply the sun light by it.
+float DisxHash12(float2 p) { float3 p3 = frac(float3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return frac((p3.x + p3.y) * p3.z); }
+float DisxValueNoise(float2 p)
+{
+    float2 i = floor(p), f = frac(p); f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(DisxHash12(i), DisxHash12(i + float2(1, 0)), f.x), lerp(DisxHash12(i + float2(0, 1)), DisxHash12(i + 1.0), f.x), f.y);
+}
+half DisxCloudShade(float3 positionWS)
+{
+    if (_DisxCloudShadow <= 0.0) return 1.0;
+    float2 p = (positionWS.xz - _DisxCloudDrift * _Time.y) / 150.0;
+    float n = DisxValueNoise(p) * 0.65 + DisxValueNoise(p * 2.7 + 5.2) * 0.35;
+    float cover = _DisxCloud > 0.0 ? _DisxCloud : 0.4;
+    half shade = smoothstep(1.0 - cover * 0.8, 1.0 - cover * 0.8 + 0.22, n);
+    return 1.0 - shade * _DisxCloudShadow;
+}
+
+// 0 under a cloud, 1 in the open sun: DisxCloudShade rescaled, for things that should all but vanish
+// in a cloud's shadow (shafts of light).
+half DisxCloudSun(float3 positionWS)
+{
+    if (_DisxCloudShadow <= 0.0) return 1.0;
+    return saturate((DisxCloudShade(positionWS) - (1.0 - _DisxCloudShadow)) / _DisxCloudShadow);
+}
+
+// Occlusion with the light that bounces about inside a crease: bright stone keeps more light (and
+// its own colour) in its hollows than dark stone. A fitted curve (Jimenez et al. 2016), a few ALU.
+half3 DisxMultiBounce(half ao, half3 albedo)
+{
+    half3 a = 2.0404 * albedo - 0.3324;
+    half3 b = -4.7951 * albedo + 0.6417;
+    half3 c = 2.7552 * albedo + 0.6903;
+    return max(ao.xxx, ((ao * a + b) * ao + c) * ao);
+}
+
 // The one sky: gradient, sun glow and a pale band at the horizon. dir is world space, normalized.
 half3 DisxSky(float3 dir, float3 toSun, half3 sunColor)
 {
@@ -63,6 +102,8 @@ half3 DisxSky(float3 dir, float3 toSun, half3 sunColor)
     return c;
 }
 
+// A shader that draws no haze (and has no _HazeColor or main light) defines DISX_NO_HAZE first.
+#ifndef DISX_NO_HAZE
 half3 ApplyHaze(half3 color, float3 positionWS)
 {
     float3 toP = positionWS - GetCameraPositionWS();
@@ -77,13 +118,16 @@ half3 ApplyHaze(half3 color, float3 positionWS)
         // The haze is the sky seen along the view: bluer near, paler far, brighter toward the sun.
         float3 v = toP / max(d, 1e-3);
         Light sun = GetMainLight();
-        half3 skyAlong = DisxSky(normalize(float3(v.x, max(v.y, 0.02), v.z)), sun.direction, sun.color);
+        // The sun tint, not its intensity, so the haze toward the sun matches the sky dome beside it.
+        half3 sunTint = sun.color / max(max(sun.color.r, sun.color.g), max(sun.color.b, 1e-3));
+        half3 skyAlong = DisxSky(normalize(float3(v.x, max(v.y, 0.02), v.z)), sun.direction, sunTint);
         tint = lerp(skyAlong * half3(0.86, 0.94, 1.04), skyAlong, saturate(d / (_HazeDistance * 2.5)));
     }
     else
         tint = lerp(_HazeColor.rgb * half3(0.82, 0.92, 1.08), _HazeColor.rgb, saturate(d / (_HazeDistance * 2.5)));
     return lerp(color, tint, saturate(h * strength));
 }
+#endif
 
 // The one tone curve: a soft shoulder so highlights roll off instead of clipping, then a fine
 // dither (in roughly perceptual space) so the sky and haze gradients don't band on an 8-bit panel.

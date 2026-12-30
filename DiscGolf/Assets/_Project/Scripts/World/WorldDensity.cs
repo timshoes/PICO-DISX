@@ -149,6 +149,14 @@ namespace DiscGolf.World
 
         class Cell { public List<CombineInstance> Rock = new List<CombineInstance>(), Wood = new List<CombineInstance>(), Leaves = new List<CombineInstance>(); }
 
+        /// <summary>16-bit indices when the merged mesh is small enough: half the index memory and bandwidth.</summary>
+        static IndexFormat IndexFormatFor(List<CombineInstance> parts)
+        {
+            long verts = 0;
+            foreach (var p in parts) if (p.mesh != null) verts += p.mesh.vertexCount;
+            return verts < 65000 ? IndexFormat.UInt16 : IndexFormat.UInt32;
+        }
+
         Cell CellAt(Dictionary<Vector2Int, Cell> cells, float x, float z)
         {
             var key = new Vector2Int(Mathf.FloorToInt(x / DensityCell), Mathf.FloorToInt(z / DensityCell));
@@ -285,21 +293,28 @@ namespace DiscGolf.World
                 var cell = kv.Value;
                 var go = new GameObject("Detail " + kv.Key); go.transform.SetParent(root, false);
                 var near = new List<Renderer>();
-                if (cell.Rock.Count > 0)
+                // Stones and shrub stems share the landscape material, so they are drawn as one mesh
+                // (one draw call less per cell). Only the stones stop a rolling disc: the collider
+                // uses a stones-only mesh.
+                if (cell.Rock.Count > 0 || cell.Wood.Count > 0)
                 {
-                    var rock = Own(new Mesh { name = "Stones", indexFormat = IndexFormat.UInt32 });
-                    rock.CombineMeshes(cell.Rock.ToArray(), true, true); rock.RecalculateBounds();
-                    // Stones stop a rolling disc.
-                    var r = AddMesh("Stones", go.transform, rock, LandscapeMaterial, true);
-                    near.Add(r.GetComponent<Renderer>());
+                    var both = new List<CombineInstance>(cell.Rock.Count + cell.Wood.Count);
+                    both.AddRange(cell.Rock); both.AddRange(cell.Wood);
+                    var ground = Own(new Mesh { name = "Stones and stems", indexFormat = IndexFormatFor(both) });
+                    ground.CombineMeshes(both.ToArray(), true, true); ground.RecalculateBounds();
+                    var shown = AddMesh("Stones and stems", go.transform, ground, LandscapeMaterial, false);
+                    if (cell.Rock.Count > 0)
+                    {
+                        var rock = Own(new Mesh { name = "Stones", indexFormat = IndexFormatFor(cell.Rock) });
+                        rock.CombineMeshes(cell.Rock.ToArray(), true, true); rock.RecalculateBounds();
+                        shown.AddComponent<MeshCollider>().sharedMesh = rock;
+                    }
+                    near.Add(shown.GetComponent<Renderer>());
                 }
                 if (cell.Leaves.Count > 0)
                 {
-                    var wood = Own(new Mesh { name = "Stems", indexFormat = IndexFormat.UInt32 });
-                    wood.CombineMeshes(cell.Wood.ToArray(), true, true); wood.RecalculateBounds();
-                    var leaves = Own(new Mesh { name = "Leaves", indexFormat = IndexFormat.UInt32 });
+                    var leaves = Own(new Mesh { name = "Leaves", indexFormat = IndexFormatFor(cell.Leaves) });
                     leaves.CombineMeshes(cell.Leaves.ToArray(), true, true); leaves.RecalculateBounds();
-                    near.Add(AddMesh("Stems", go.transform, wood, LandscapeMaterial, false, false).GetComponent<Renderer>());
                     near.Add(AddMesh("Leaves", go.transform, leaves, FoliageMaterial != null ? FoliageMaterial : LandscapeMaterial, false).GetComponent<Renderer>());
                 }
                 var lod = go.AddComponent<LODGroup>();

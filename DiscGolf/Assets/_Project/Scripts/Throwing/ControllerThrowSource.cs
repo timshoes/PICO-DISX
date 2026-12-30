@@ -48,7 +48,10 @@ namespace DiscGolf.Throwing
         protected override void Update()
         {
             if (Hub != null && _hand != (Hub.RightHanded ? "{RightHand}" : "{LeftHand}")) BuildActions();
+            bool had = IsBusy;
             base.Update();
+            // A small tick in the hand as the disc is taken from the bag.
+            if (!had && IsBusy && IsActiveSource) DiscGolf.World.WorldAudio.Rumble(0f, 0.18f, 0.03f);
         }
 
         /// <summary>Any XRController-shaped device is tracked, including OpenXR hand-interaction

@@ -170,6 +170,16 @@ namespace DiscGolf.World
         /// </summary>
         public static AudioClip Celebration(int level, bool eagle)
         {
+            // Made once per kind, not on every basket.
+            int key = Mathf.Clamp(level, 0, 2) + (eagle ? 3 : 0);
+            if (s_Celebrations[key] != null) return s_Celebrations[key];
+            return s_Celebrations[key] = MakeCelebration(level, eagle);
+        }
+
+        static readonly AudioClip[] s_Celebrations = new AudioClip[6];
+
+        static AudioClip MakeCelebration(int level, bool eagle)
+        {
             float[] scale = { 523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f, 1568f };
             int notes = level == 2 ? (eagle ? 6 : 5) : level == 1 ? 3 : 2;
             float gap = level == 2 ? 0.11f : 0.14f;
@@ -198,6 +208,102 @@ namespace DiscGolf.World
             }
             Normalize(s, 0.75f);
             return Make("Celebration", s);
+        }
+
+        /// <summary>What the disc hit, for its impact sound and the puff it throws up.</summary>
+        public enum Surface { Grass, Dust, Rock, Wood, Metal, Water }
+
+        /// <summary>
+        /// A short impact: the disc landing on grass or dust (a soft thump with a brush of blades),
+        /// rock (a hard clack), a tree (a hollow knock and a rustle of needles), the basket pole (a
+        /// dull clank) or water (a plop and a spray). Each is a fraction of a second.
+        /// </summary>
+        public static AudioClip Impact(Surface surface, int seed)
+        {
+            var r = new System.Random(seed);
+            float len = surface == Surface.Water ? 0.7f : surface == Surface.Wood ? 0.9f : surface == Surface.Metal ? 0.8f : 0.35f;
+            int n = (int)(Rate * len);
+            var s = new float[n];
+            var noise = Noise(n, r);
+            switch (surface)
+            {
+                case Surface.Grass:
+                case Surface.Dust:
+                {
+                    // A low thump, then the swish of grass blades or a scuff of dust.
+                    var brush = (float[])noise.Clone();
+                    if (surface == Surface.Grass) { HighPass(brush, 1500f); LowPass(brush, 7000f); }
+                    else { HighPass(brush, 500f); LowPass(brush, 2500f); }
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = i / (float)Rate;
+                        float thump = Mathf.Sin(2f * Mathf.PI * (95f - 40f * t) * t) * Mathf.Exp(-28f * t);
+                        float swish = brush[i] * Mathf.Exp(-(surface == Surface.Grass ? 11f : 16f) * t) * Mathf.Min(1f, t * 300f);
+                        s[i] = thump * 0.9f + swish * (surface == Surface.Grass ? 0.5f : 0.35f);
+                    }
+                    break;
+                }
+                case Surface.Rock:
+                {
+                    // A hard, short click with a few stony partials.
+                    float[] f = { 1250f, 2310f, 3720f };
+                    var click = (float[])noise.Clone(); HighPass(click, 1200f);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = i / (float)Rate, v = click[i] * Mathf.Exp(-90f * t) * 0.8f;
+                        for (int p = 0; p < f.Length; p++) v += Mathf.Sin(2f * Mathf.PI * f[p] * t) * Mathf.Exp(-(45f + p * 20f) * t) / (p + 1.5f);
+                        v += Mathf.Sin(2f * Mathf.PI * 180f * t) * Mathf.Exp(-40f * t) * 0.4f;
+                        s[i] = v;
+                    }
+                    break;
+                }
+                case Surface.Wood:
+                {
+                    // A hollow knock on the trunk, then needles rustling a moment later.
+                    var rustle = (float[])noise.Clone(); HighPass(rustle, 2200f); LowPass(rustle, 8000f);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = i / (float)Rate;
+                        float knock = (Mathf.Sin(2f * Mathf.PI * 310f * t) + 0.5f * Mathf.Sin(2f * Mathf.PI * 720f * t)) * Mathf.Exp(-30f * t);
+                        float swell = Mathf.Clamp01((t - 0.05f) * 12f) * Mathf.Exp(-4.5f * Mathf.Max(0f, t - 0.1f));
+                        float flutter = 0.6f + 0.4f * Mathf.Sin(t * 70f + 0.3f * Mathf.Sin(t * 23f));
+                        s[i] = knock * 0.9f + rustle[i] * swell * flutter * 0.25f;
+                    }
+                    break;
+                }
+                case Surface.Metal:
+                {
+                    // The pole or the rim: a muted clank, a ring that fades fast.
+                    float[] f = { 520f, 1410f, 2690f, 4150f };
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = i / (float)Rate, v = noise[i] * Mathf.Exp(-120f * t) * 0.5f;
+                        for (int p = 0; p < f.Length; p++) v += Mathf.Sin(2f * Mathf.PI * f[p] * t) * Mathf.Exp(-(9f + p * 7f) * t) / (p + 1f);
+                        s[i] = v;
+                    }
+                    break;
+                }
+                case Surface.Water:
+                {
+                    // A plop (a falling bubble tone), then spray settling back.
+                    var spray = (float[])noise.Clone(); HighPass(spray, 900f); LowPass(spray, 6000f);
+                    float ph = 0f;
+                    for (int i = 0; i < n; i++)
+                    {
+                        float t = i / (float)Rate;
+                        ph += 2f * Mathf.PI * (380f + 900f * Mathf.Exp(-25f * t)) / Rate;
+                        float plop = Mathf.Sin(ph) * Mathf.Exp(-18f * t);
+                        float settle = Mathf.Clamp01(t * 40f) * Mathf.Exp(-5f * t) * (0.7f + 0.3f * Mathf.Sin(t * 95f));
+                        s[i] = plop * 0.8f + spray[i] * settle * 0.45f;
+                    }
+                    break;
+                }
+            }
+            // No click at the very end.
+            int tail = Mathf.Min(n, Rate / 50);
+            for (int i = 0; i < tail; i++) s[n - 1 - i] *= i / (float)tail;
+            Normalize(s, 0.8f);
+            return Make("Impact " + surface, s);
         }
 
         /// <summary>Basket chains: many small metal strikes with bright, inharmonic rings that fade.</summary>

@@ -2,6 +2,8 @@
 // its own long axis to face the viewer (so it never shows as a flat card edge-on), fades out when
 // seen end-on, near the floor, at the top and when the viewer stands inside it, and carries slow
 // drifting dust. The axis points at the sun; the world places a few where light is broken up.
+// Like real shafts it is brighter looking toward the sun (light scattered forward by the air) and
+// all but goes out while a cloud's shadow passes over its foot.
 Shader "DiscGolf/LightShaft"
 {
     Properties
@@ -25,6 +27,8 @@ Shader "DiscGolf/LightShaft"
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial) half4 _Color; float _Strength; CBUFFER_END
+            #define DISX_NO_HAZE
+            #include "LandscapeCommon.hlsl"
             struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; half fade : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             V vert(A v)
@@ -32,7 +36,6 @@ Shader "DiscGolf/LightShaft"
                 V o; UNITY_SETUP_INSTANCE_ID(v); UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 float3 baseWS = TransformObjectToWorld(float3(0, 0, 0));
                 float3 axisWS = TransformObjectToWorldDir(float3(0, 1, 0));
-                float len = length(TransformObjectToWorldDir(float3(0, 1, 0)) * 1.0);
                 float3 alongWS = baseWS + axisWS * v.positionOS.y;
                 float3 toCam = GetCameraPositionWS() - alongWS;
                 float3 side = cross(axisWS, toCam);
@@ -45,7 +48,12 @@ Shader "DiscGolf/LightShaft"
                 // End-on, a shaft is a bright blob: fade it. Standing in it, fade it too.
                 half endOn = 1.0 - smoothstep(0.75, 0.97, abs(dot(view, axisWS)));
                 half inside = smoothstep(1.5, 5.0, length(toCam));
-                o.fade = endOn * inside;
+                // Forward scattering: looking toward the sun the shaft glows, with the sun behind it is faint.
+                half forward = saturate(dot(-view, axisWS) / 0.75);
+                half phase = lerp(0.6, 1.5, forward * forward);
+                // A cloud over the shaft's foot puts it out (slowly, as the cloud drifts across).
+                half open = lerp(0.12, 1.0, DisxCloudSun(baseWS));
+                o.fade = endOn * inside * phase * open;
                 return o;
             }
             half4 frag(V i) : SV_Target

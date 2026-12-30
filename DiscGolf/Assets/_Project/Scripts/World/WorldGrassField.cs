@@ -115,6 +115,27 @@ namespace DiscGolf.World
             Shader.SetGlobalVector(s_GrassRect, _grassRect);
             Shader.SetGlobalVector(s_Field, new Vector4(GrassFieldRadius * 2f, GrassFieldRadius, 0.36f * Recipe.GrassHeight,
                 GrassFieldRadius * 2f / Mathf.Max(8, Mathf.RoundToInt(Mathf.Sqrt(GrassFieldBlades)))));
+            PushGrassBend();
+        }
+
+        static readonly int s_GrassPush = Shader.PropertyToID("_DisxGrassPush");
+        DiscGolf.Flight.DiscFlight _grassDisc;
+        float _grassDiscLook;
+
+        /// <summary>
+        /// Tells the grass field where a disc lies (resting or rolling), so the blades bend away from
+        /// it as they do from the player's feet. Looks for the disc once a second, not every frame.
+        /// </summary>
+        void PushGrassBend()
+        {
+            if (_grassDisc == null && Time.unscaledTime >= _grassDiscLook)
+            {
+                _grassDiscLook = Time.unscaledTime + 1f;
+                _grassDisc = FindFirstObjectByType<DiscGolf.Flight.DiscFlight>();
+            }
+            var d = _grassDisc;
+            bool down = d != null && d.isActiveAndEnabled && (d.Current == DiscGolf.Flight.DiscFlight.State.Resting || d.Current == DiscGolf.Flight.DiscFlight.State.Rolling);
+            Shader.SetGlobalVector(s_GrassPush, down ? new Vector4(d.transform.position.x, d.transform.position.y, d.transform.position.z, 0.32f) : Vector4.zero);
         }
 
         /// <summary>Ground colour (rgb) and blade length (a, 0..255) of the grass field at a point.</summary>

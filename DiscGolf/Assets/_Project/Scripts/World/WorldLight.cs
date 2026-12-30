@@ -58,6 +58,7 @@ namespace DiscGolf.World
             Shader.SetGlobalFloat(s_WindWaves, r.WindWaves);
             r.ClampWater();
             Shader.SetGlobalVector(s_Water, new Vector4(r.WaterClarity, r.WaterTint, r.WaterFoam, r.Rainbow));
+            DisxLook.Apply(r);
 
             _sun = RenderSettings.sun;
             if (_sun == null) foreach (var l in FindObjectsByType<Light>(FindObjectsSortMode.None)) if (l.type == LightType.Directional) { _sun = l; break; }

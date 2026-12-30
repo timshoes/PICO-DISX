@@ -3,6 +3,8 @@
 // lit like the landscape plus light through the leaves, swaying in the hole's wind (uv2.x metres;
 // uv2.y flutter). Normals are the crown's (pointing out from the tree's centre), so a canopy
 // shades as one rounded mass while its edges stay lacy. Built for Quest 2 / PICO 4 class GPUs.
+// Recipe look (DisxLook.Foliage): _DisxFoliage x light through leaves, y crown depth. Drifting cloud
+// shade from LandscapeCommon. LOD_FADE_CROSSFADE dissolves near trees through their coverage.
 Shader "DiscGolf/Foliage"
 {
     Properties
@@ -24,6 +26,7 @@ Shader "DiscGolf/Foliage"
             float4x4 _DisxCourseFromWorld;
             #define DISX_COURSE_DECLARED
             float4 _DisxWind;
+            float4 _DisxFoliage;   // x light through leaves, y crown depth, z grass sheen, w 1 once set (DisxLook.Foliage)
             CBUFFER_START(UnityPerMaterial)
                 float _Cutoff;
                 float _ColourDepth;
@@ -63,7 +66,8 @@ Shader "DiscGolf/Foliage"
             #pragma multi_compile_instancing
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW
+            #pragma multi_compile_fragment _ LOD_FADE_CROSSFADE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "LandscapeCommon.hlsl"
 
@@ -93,25 +97,48 @@ Shader "DiscGolf/Foliage"
                 half4 tex = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, i.uv);
                 // Sharpen the coverage so alpha to coverage gives crisp but smooth edges.
                 half a = saturate((tex.a - _Cutoff) / max(fwidth(tex.a), 1e-4) + 0.5);
+                #if defined(LOD_FADE_CROSSFADE)
+                    // Fade the near tree in or out through its coverage: with alpha to coverage the
+                    // MSAA samples dissolve it smoothly instead of popping to the far pine.
+                    half fade = unity_LODFade.x;
+                    a *= fade >= 0 ? fade : 1.0 + fade;
+                #endif
                 clip(tex.a - _Cutoff * 0.5);   // also without MSAA (editor views)
                 half3 tint = i.color.rgb * _ColourDepth;
                 half tl = dot(tint, half3(0.3, 0.55, 0.15));
                 tint = lerp(tl.xxx, tint, 0.7);
                 half3 albedo = tint * tex.rgb * 1.35;
+                half4 look = _DisxFoliage.w > 0.5 ? (half4)_DisxFoliage : half4(0.6, 0.6, 0.4, 1.0);
 
                 float3 n = normalize(i.normalWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light sun = GetMainLight(shadowCoord);
                 half4 land = LandAtWorld(i.positionWS);
-                half shadow = SunReach(sun.shadowAttenuation, land);
-                // Leaves wrap the light; the inside of a crown (vertex alpha) is in its own shade.
-                half ndl = saturate(dot(n, sun.direction) * 0.55 + 0.45);
-                half inside = lerp(0.35, 1.0, i.color.a);
+                half cloud = DisxCloudShade(i.positionWS);
+                half shadow = SunReach(sun.shadowAttenuation, land) * cloud;
+                // The crown shadows its own far side, which is just where light shines through: the
+                // glow keeps some light there (the land map's mountain shade still stops it).
+                half shadowThrough = min(land.r, 0.4 + 0.6 * sun.shadowAttenuation) * cloud;
+                // Leaves wrap the light; the inside of a crown (vertex alpha: 0 deep in, 1 at the
+                // outer tips) is in its own shade, deeper with the recipe's CrownDepth.
+                half nl = dot(n, sun.direction);
+                half ndl = saturate(nl * 0.55 + 0.45);
+                half depth = i.color.a;
+                half inside = lerp(lerp(0.6, 0.22, look.y), 1.0, depth);
                 half3 direct = sun.color * ndl * shadow * inside;
+                // Light through the leaves: looking toward the sun through the crown's far side, the
+                // thin outer sprays glow (a wide soft lobe and a tight bright core); deep inside the
+                // crown light has passed through too many needles. Multiplied by the albedo below,
+                // so the glow is the leaf's own green, richer, not white.
                 float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
-                half through = pow(saturate(dot(-viewDir, sun.direction)), 3.0) * _Translucency * shadow * (0.4 + 0.6 * inside);
-                direct += sun.color * through * half3(0.85, 1.0, 0.45) * 0.6;
-                half3 sky = SampleSH(n) * lerp(0.5, 1.0, i.color.a) * SkyOpen(land);
+                half vl = saturate(dot(-viewDir, sun.direction));
+                half vl2 = vl * vl;
+                half lobe = vl2 * vl2 * 0.75 + vl2 * 0.25;
+                half back = 0.35 + 0.65 * saturate(0.5 - 0.5 * nl);
+                half through = lobe * back * _Translucency * look.x * 1.4 * shadowThrough * (0.3 + 0.7 * depth);
+                direct += sun.color * through * half3(1.0, 1.05, 0.5);
+                // Sky light: the crown hides the sky from its own inside and underside.
+                half3 sky = SampleSH(n) * lerp(lerp(0.75, 0.35, look.y), 1.0, depth) * SkyOpen(land);
                 half3 c = albedo * (direct + sky);
                 c = ApplyHaze(c, i.positionWS);
                 c = DisxTonemap(c, i.positionCS);

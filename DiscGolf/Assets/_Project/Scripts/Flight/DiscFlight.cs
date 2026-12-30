@@ -40,6 +40,14 @@ namespace DiscGolf.Flight
         /// <summary>Raised once when the disc comes to rest.</summary>
         public event Action<DiscFlight> Landed;
 
+        /// <summary>
+        /// A loose disc struck something (ground, rock, tree, pole): the disc, the contact point, the
+        /// surface normal, the speed into the surface (m/s) and the collider. For sounds, puffs and
+        /// vibration only; play never depends on it.
+        /// </summary>
+        public static event Action<DiscFlight, Vector3, Vector3, float, Collider> Impact;
+        float _lastImpact = -1f;
+
         Rigidbody _rb;
         float _spinRps;
         float _restTimer;
@@ -155,6 +163,9 @@ namespace DiscGolf.Flight
 
         void Update()
         {
+            // At rest (in the tray, or parked on the ground) the spin winds down instead of running on.
+            if (Current == State.Resting && _spinRps != 0f)
+                _spinRps = Mathf.MoveTowards(_spinRps, 0f, Mathf.Max(3f, Mathf.Abs(_spinRps) * 2.5f) * Time.deltaTime);
             if (Visual != null && Mathf.Abs(_spinRps) > 0.01f)
                 Visual.Rotate(Vector3.up, _spinRps * 360f * Time.deltaTime, Space.Self); // + = clockwise from above
         }
@@ -207,6 +218,7 @@ namespace DiscGolf.Flight
 
         void OnCollisionEnter(Collision collision)
         {
+            RaiseImpact(collision);
             if (Current != State.Flying) return;
             Current = State.Rolling;
             _rb.freezeRotation = false;
@@ -223,6 +235,18 @@ namespace DiscGolf.Flight
             _rb.linearDamping = Mathf.Lerp(0.6f, 0.08f, edge);
             _rb.angularDamping = Mathf.Lerp(1.5f, 0.15f, edge);
             if (edge > 0.5f) Debug.Log($"[DISX] Disc landed on its edge ({edge:0.00}), rolling at {v.magnitude:0.0} m/s");
+        }
+
+        /// <summary>Tell listeners about a real hit (not the small knocks of a roll settling).</summary>
+        void RaiseImpact(Collision collision)
+        {
+            if (Impact == null || !IsLoose || collision.contactCount == 0) return;
+            var c = collision.GetContact(0);
+            Vector3 rel = collision.relativeVelocity;
+            float speed = Mathf.Max(Mathf.Abs(Vector3.Dot(rel, c.normal)), rel.magnitude * 0.5f);
+            if (speed < 1.2f || Time.time - _lastImpact < 0.15f) return;
+            _lastImpact = Time.time;
+            Impact(this, c.point, c.normal, speed, collision.collider);
         }
     }
 }

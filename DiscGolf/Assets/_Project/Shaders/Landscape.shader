@@ -31,7 +31,7 @@ Shader "DiscGolf/Landscape"
             #pragma multi_compile_instancing
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW
             #pragma shader_feature_local _SURFACES
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
@@ -72,6 +72,7 @@ Shader "DiscGolf/Landscape"
                 float2 flags : TEXCOORD3;      // x: no strata, y: surface id (0 auto from colour, 1-9 a layer, 10 none)
                 float3 positionCourse : TEXCOORD4;
                 half sheen : TEXCOORD5;        // how far a gust has bent this blade over (0..1)
+                half cloud : TEXCOORD6;        // drifting cloud shadow on the sun (1 open sun); per vertex, the clouds are ~150 m
                 half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -108,6 +109,7 @@ Shader "DiscGolf/Landscape"
                 o.color = v.color;
                 o.flags = v.uv;
                 o.positionCourse = mul(_DisxCourseFromWorld, float4(o.positionWS, 1.0)).xyz;
+                o.cloud = DisxCloudShade(o.positionWS);
                 return o;
             }
 
@@ -224,6 +226,8 @@ Shader "DiscGolf/Landscape"
                 half varnish = saturate((Patch(float2((p.x + p.z) * 0.08, p.y * 0.012)) - 0.45) * 3.0) * steep;
                 banded *= 1.0 - varnish * 0.32;
                 albedo = lerp(albedo, banded, sand);
+                // The colour this stretch of land bounces onto its shaded neighbours (before fine grain).
+                half3 bleedAlb = albedo;
                 albedo = lerp(albedo, albedo * 1.3 + half3(0.02, 0.025, 0.015), i.sheen * 0.7);
                 if (_DisxDebug > 3.5 && _DisxDebug < 4.5) return half4(sqrt(albedo), 1);
 
@@ -232,7 +236,7 @@ Shader "DiscGolf/Landscape"
                 // colour and slope: green is meadow, red is desert dirt or sandstone, grey or steep is
                 // rock, the rest forest floor.
                 float id = floor(i.flags.y + 0.5);
-                albedo *= id > 9.5 ? 1.0 + (SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, (p.xz + p.y) * 2.3).r * 2.0 - 1.0) * 0.07 : 1.0 + detail * _DetailStrength * 0.35;   // plain grey pads: a light, fine grain only (Tim)
+                albedo *= id > 9.5 ? 1.0 + (SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, (p.xz + p.y) * 2.3).r + SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, (p.xz + p.y) * 7.9).r - 1.0) * 0.12 : 1.0 + detail * _DetailStrength * 0.35;   // plain grey pads: a light, fine grain only (Tim)
                 if (id < 9.5)
                 {
                     float3 nC = normalize(mul((float3x3)_DisxCourseFromWorld, n));
@@ -266,8 +270,13 @@ Shader "DiscGolf/Landscape"
                     {
                         float3 pertB = 0;
                         half3 gB = Surface(p, nC, layerB, bump, far, pertB);
-                        g = t < 0.98 ? lerp(g, gB, t) : gB;
-                        pert = lerp(pert, pertB, t);
+                        // Height blend: across a seam the rock shows first on its own high (bright)
+                        // grains and the soil or grass keeps the hollows, instead of a soft cross-fade.
+                        // No change at either end of the blend, so there is no edge where it starts.
+                        half hd = dot(gB - g, half3(0.333, 0.333, 0.333));
+                        half tH = saturate(t + hd * t * (1.0 - t) * 2.5);
+                        g = t < 0.98 ? lerp(g, gB, tH) : gB;
+                        pert = lerp(pert, pertB, tH);
                     }
                     if (_DisxDebug > 4.5) return half4(sqrt(g * 0.4), 1);
                     albedo *= g;
@@ -280,6 +289,8 @@ Shader "DiscGolf/Landscape"
 
                 // Weather on the rock and ground (all recipe settings; 0 when the game has not set them).
                 half4 land = LandAt(p);
+                // What the weather left, kept for the specular sheen below.
+                half rockK = 0, greyK = 0, wetK = 0, streakK = 0, mossK = 0, padK = 0;
                 {
                     half bmx = max(base.r, max(base.g, base.b)), bmn = min(base.r, min(base.g, base.b));
                     half greyRock = saturate((0.28 - (bmx - bmn) / max(bmx, 1e-3)) * 5.0) * (1.0 - foliage);
@@ -313,6 +324,7 @@ Shader "DiscGolf/Landscape"
                     half pb = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 1.9).r;
                     half pc = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 0.83 + 0.5).r;
                     albedo *= 1.0 + bare * (saturate((pb - 0.7) * 7.0) * 0.45 - saturate((pc - 0.74) * 7.0) * 0.4);
+                    rockK = rock; greyK = greyRock; wetK = wet; streakK = streak; mossK = moss; padK = 1.0 - notPad;
                 }
 
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
@@ -320,19 +332,79 @@ Shader "DiscGolf/Landscape"
                 half ndlRaw = dot(n, sun.direction);
                 // Foliage wraps the light (leaves scatter it), rock and ground take it straight.
                 half ndl = lerp(saturate(ndlRaw), saturate(ndlRaw * 0.6 + 0.4), foliage * 0.8);
-                half shadow = SunReach(sun.shadowAttenuation, land);
-                half3 direct = sun.color * ndl * shadow;
+                // Real-time shadow near the player, the landforms' shadow everywhere, and the drifting
+                // shadows of the clouds.
+                half cloud = i.cloud;
+                half shadow = SunReach(sun.shadowAttenuation, land) * cloud;
+                // The 30 Dec light settings (bounce, sheen, occlusion); until the world sets them, the old look.
+                bool lookOn = _DisxLight.w > 0.5;
+                half occl = lookOn ? _DisxLight.z : 0.0;
+                half ao = lerp(0.45, 1.0, i.color.a);
+                // Micro-shadowing: a crease that hides most of the sky hides most of a low sun too, so
+                // joints, cracks and the feet of rocks stay dark in sunlight instead of glowing flat.
+                half micro = saturate(abs(ndlRaw) + 2.0 * ao * ao - 1.0);
+                half3 direct = sun.color * ndl * shadow * lerp(1.0, micro, occl * (1.0 - foliage * 0.7));
                 // Sunlight through leaves when looking toward the sun.
                 float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
                 half through = pow(saturate(dot(-viewDir, sun.direction)), 4.0) * foliage * 0.45 * shadow;
                 direct += sun.color * through * half3(0.9, 1.0, 0.45);
 
-                // Sky light: more from above, less in hollows (baked occlusion in vertex alpha), and a
-                // warm bounce from the ground on faces turned down.
-                half ao = lerp(0.45, 1.0, i.color.a);
-                half3 sky = SampleSH(n) * ao * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5)) * SkyOpen(land);
-                half3 bounce = half3(0.30, 0.24, 0.17) * saturate(-n.y * 0.7 + 0.3) * 0.35 * ao;
-                half3 c = albedo * (direct + sky + bounce);
+                // Sky light: more from above, less in hollows (baked occlusion in vertex alpha). In a
+                // crease light also bounces about inside: pale and red stone keep more (and redder)
+                // light in their hollows than dark soil.
+                half3 aoSky = lookOn ? DisxMultiBounce(ao, min(albedo, 0.9)) : ao.xxx;
+                half3 sky = SampleSH(n) * aoSky * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5)) * SkyOpen(land);
+                half3 bounce;
+                if (lookOn)
+                {
+                    // One bounce of sunlight off the land around, in the colour of what it left: a red
+                    // canyon fills its shade with warm red, a meadow with a soft green-brown. Walls and
+                    // overhangs see the ground; in a canyon or slot the walls also see each other, so the
+                    // bounce stays there even where the floor itself is in shade.
+                    half enclosed = 1.0 - land.g;
+                    half seeLand = saturate(0.5 - 0.5 * n.y) + enclosed * 0.5;
+                    half3 nbr = lerp(half3(0.20, 0.20, 0.14), min(bleedAlb, 0.9), 0.5 + 0.5 * enclosed);
+                    half feed = max(land.r, enclosed * 0.6) * cloud * saturate(sun.direction.y + 0.15);
+                    bounce = nbr * sun.color * (feed * seeLand * _DisxLight.x) * ao;
+                }
+                else bounce = half3(0.30, 0.24, 0.17) * saturate(-n.y * 0.7 + 0.3) * 0.35 * ao;
+
+                // Specular anti-aliasing input: how fast the normal turns across a pixel (bumps, far relief).
+                float3 dndx = ddx(n), dndy = ddy(n);
+                half nVar = 0.25 * (dot(dndx, dndx) + dot(dndy, dndy));
+                half3 spec = 0;
+                if (_DisxLight.y > 0.001)
+                {
+                    // Sheen: a GGX sun highlight and a Fresnel reflection of the sky. Granite has a soft
+                    // sheen, sandstone less, rain streaks and wet ground by the water more; moss, grass
+                    // and the tee pads hardly any.
+                    half rough = lerp(0.82, lerp(0.7, 0.55, greyK), rockK);
+                    rough = lerp(rough, 0.45, streakK);
+                    rough = lerp(rough, 0.28, wetK);
+                    rough = lerp(rough, 0.9, max(mossK, foliage));
+                    half specW = (1.0 - foliage * 0.75) * (1.0 - padK * 0.8) * _DisxLight.y;
+                    // Widen the highlight where the normal varies within a pixel, so it never sparkles.
+                    half alpha = rough * rough;
+                    half a2 = saturate(alpha * alpha + min(2.0 * nVar, 0.18));
+                    alpha = sqrt(a2);
+                    float3 hv = normalize(sun.direction + viewDir);
+                    half nh = saturate(dot(n, hv)), lh = saturate(dot(sun.direction, hv));
+                    float dd = nh * nh * (a2 - 1.0) + 1.0001;   // float: squared, it is too small for half
+                    half sTerm = min(a2 / (dd * dd * max(0.1, lh * lh) * (alpha * 4.0 + 2.0)), 16.0);
+                    const half f0 = 0.04;
+                    spec = sun.color * (sTerm * f0 * saturate(ndlRaw) * shadow);
+                    // The sky in the surface, strongest at grazing angles. Rough stone reflects a blurred
+                    // sky (its smooth normal); only smooth wet ground takes the bumps into the reflection.
+                    half nv = saturate(dot(n, viewDir));
+                    half fres = (f0 + (1.0 - f0) * pow(1.0 - nv, 5.0)) * (1.0 - rough) * (1.0 - rough);
+                    float3 nEnv = normalize(lerp(normalize(i.normalWS), n, saturate(1.4 - rough * 2.0)));
+                    float3 rv = reflect(-viewDir, nEnv);
+                    half3 env = DisxSky(normalize(float3(rv.x, max(rv.y, 0.02), rv.z)), sun.direction, sun.color * cloud);
+                    // Specular occlusion: creases and shut-in places see less of the sky (Lagarde 2014).
+                    half so = saturate(pow(nv + ao, exp2(-16.0 * alpha - 1.0)) - 1.0 + ao) * SkyOpen(land);
+                    spec = (spec + env * (fres * so)) * specW;
+                }
+                half3 c = albedo * (direct + sky + bounce) + spec;
                 if (_DisxDebug > 0.5) return half4(_DisxDebug < 1.5 ? sqrt(albedo) : (_DisxDebug < 2.5 ? sqrt(direct * 0.4) : sqrt(sky)), 1);
 
                 // A little grade: richer colour, gentle shoulder on the highlights.

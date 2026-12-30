@@ -26,7 +26,7 @@ Shader "DiscGolf/GrassField"
             #pragma multi_compile_instancing
             #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
-            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             CBUFFER_START(UnityPerMaterial)
@@ -43,6 +43,9 @@ Shader "DiscGolf/GrassField"
             float4 _DisxHeightSize;   // nx, nz (cells)
             float4 _DisxGrassRect;    // minX, minZ, 1/width, 1/depth
             float4 _DisxField;        // x: field size (m), y: radius (m), z: blade length (m), w: blade spacing (m)
+            float4 _DisxFoliage;      // x light through blades, y crown depth, z sheen, w 1 once set (DisxLook.Foliage)
+            float4 _DisxGrassLook;    // x bend strength, w 1 once set
+            float4 _DisxGrassPush;    // a resting or rolling disc: world xyz, w radius (0: none)
 
             struct A { float4 positionOS : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct V
@@ -52,7 +55,8 @@ Shader "DiscGolf/GrassField"
                 half3 root : TEXCOORD1;
                 half3 tip : TEXCOORD2;
                 half t : TEXCOORD3;
-                half sheen : TEXCOORD4;
+                half2 sheen : TEXCOORD4;   // x: gust brightening, y: near fade of the shine
+                half3 normalWS : TEXCOORD5; // the blade's own face (two-sided: flipped to the eye)
                 UNITY_VERTEX_OUTPUT_STEREO
             };
 
@@ -94,7 +98,8 @@ Shader "DiscGolf/GrassField"
                 float2 dir = float2(cos(ang), sin(ang));
                 float2 side = float2(-dir.y, dir.x);
                 float width = 0.012 + 0.012 * h1;
-                float3 p = float3(base.x, GroundY(base) - 0.02, base.y);
+                float gy = GroundY(base);
+                float3 p = float3(base.x, gy - 0.02, base.y);
                 p.xz += side * v.uv.x * width * (1.0 - t * 0.85);
                 float lean = 0.3 + 0.5 * h1;
                 p.xz += dir * t * t * len * lean;
@@ -107,14 +112,36 @@ Shader "DiscGolf/GrassField"
                 float flutter = sin(_Time.y * 2.1 + h3 * 6.28) * 0.25;
                 p.xz += wd * t * t * len * (0.45 * push + flutter * 0.3);
                 p.y -= t * t * len * 0.15 * push;
+                // Bent away from the player's feet (only while the eye is at standing height above
+                // this ground, so high snapshot cameras don't flatten a ring) and from a disc lying
+                // in the grass. Vertex only: a few ALU, no extra pass.
+                float bendK = _DisxGrassLook.w > 0.5 ? _DisxGrassLook.x : 0.7;
+                float2 away = base - cam.xz;
+                float dPlayer = length(away);
+                float2 bend = away / max(dPlayer, 1e-3) * (1.0 - smoothstep(0.2, 0.65, dPlayer)) * (1.0 - smoothstep(2.0, 2.6, cam.y - gy));
+                if (_DisxGrassPush.w > 0.0)
+                {
+                    float3 disc = TransformWorldToObject(_DisxGrassPush.xyz);
+                    float3 rel = float3(base.x, gy, base.y) - disc;
+                    bend += rel.xz / max(length(rel.xz), 1e-3) * (1.0 - smoothstep(_DisxGrassPush.w * 0.5, _DisxGrassPush.w, length(rel)));
+                }
+                bend /= max(1.0, length(bend));
+                p.xz += bend * bendK * t * len * 0.8;
+                p.y -= length(bend) * bendK * t * t * len * 0.55;
                 if (len < 0.01) p = float3(base.x, -1000.0, base.y);   // no grass here: a blade of no size, out of sight
                 o.positionWS = TransformObjectToWorld(p);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
+                // The blade's own face: across is its width, along leans more toward the tip.
+                float3 across = float3(side.x, 0.0, side.y);
+                float k = 0.3 + lean * 1.4 * t;
+                float3 along = float3(dir.x * k, 1.0, dir.y * k);
+                o.normalWS = (half3)TransformObjectToWorldDir(cross(across, along));
                 half3 g = m.rgb;
                 o.root = g * 0.6;
                 o.tip = lerp(g * (1.0 + 0.15 * h1), h3 > 0.95 ? half3(0.70, 0.68, 0.40) : half3(0.44, 0.62, 0.26), 0.1 + 0.15 * h3);   // sunlit tips, a few dry ones
                 o.t = t;
-                o.sheen = saturate((gust - 0.5) * 2.2) * _DisxWindWaves;
+                o.sheen = half2(saturate((gust - 0.5) * 2.2) * _DisxWindWaves,
+                    1.0 - smoothstep(_DisxField.y * 0.3, _DisxField.y * 0.75, dist));   // shine only near: no far sparkle
                 return o;
             }
 
@@ -122,18 +149,35 @@ Shader "DiscGolf/GrassField"
             {
                 half3 base = lerp(i.root, i.tip, i.t);
                 half3 albedo = base * base * _ColourDepth;
-                albedo = lerp(albedo, albedo * 1.3 + half3(0.02, 0.025, 0.015), i.sheen * 0.7 * i.t);
+                albedo = lerp(albedo, albedo * 1.3 + half3(0.02, 0.025, 0.015), i.sheen.x * 0.7 * i.t);
+                half4 look = _DisxFoliage.w > 0.5 ? (half4)_DisxFoliage : half4(0.6, 0.6, 0.4, 1.0);
                 half4 land = LandAtWorld(i.positionWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
                 Light sun = GetMainLight(shadowCoord);
-                half3 n = half3(0, 1, 0);
-                half ndl = saturate(sun.direction.y * 0.6 + 0.4);
-                half shadow = SunReach(sun.shadowAttenuation, land);
                 float3 viewDir = normalize(GetCameraPositionWS() - i.positionWS);
-                half through = pow(saturate(dot(-viewDir, sun.direction)), 4.0) * 0.35 * shadow * i.t;
-                half3 direct = sun.color * (ndl * shadow + through * half3(0.9, 1.0, 0.45));
-                half3 sky = SampleSH(n) * lerp(0.45, 1.05, i.t) * SkyOpen(land);
+                // Two-sided blade: its face turned toward the eye. The field still shades mostly as
+                // one soft surface (half up), each blade adding its own lean, so blades read apart.
+                half3 nb = normalize(i.normalWS);
+                nb = dot(nb, (half3)viewDir) < 0 ? -nb : nb;
+                half3 n = normalize(nb * 0.55 + half3(0, 0.45, 0));
+                half ndl = saturate(dot(n, sun.direction) * 0.6 + 0.4);
+                half shadow = SunReach(sun.shadowAttenuation, land) * DisxCloudShade(i.positionWS);
+                // Light through the blades toward the sun: a wide soft lobe and a brighter core,
+                // strongest at the thin tips, in the blade's own green (multiplied by albedo below).
+                half vl = saturate(dot(-viewDir, sun.direction));
+                half vl2 = vl * vl;
+                half back = 0.4 + 0.6 * saturate(0.5 - 0.5 * dot(nb, sun.direction));
+                half through = (vl2 * vl2 * 0.7 + vl2 * 0.3) * back * look.x * 0.75 * shadow * i.t;
+                half3 direct = sun.color * (ndl * shadow + through * half3(0.95, 1.05, 0.45));
+                half3 sky = SampleSH(half3(0, 1, 0)) * lerp(0.45, 1.05, i.t) * SkyOpen(land);
                 half3 c = albedo * (direct + sky);
+                // A soft shine on the blades (off on Light): low power and only near, so no sparkle.
+                if (look.z > 0.001)   // the same for every pixel: Light skips it entirely
+                {
+                    half3 h = normalize(sun.direction + (half3)viewDir);
+                    half spec = pow(saturate(dot(nb, h)), 12.0) * look.z * 0.3 * shadow * i.t * i.sheen.y;
+                    c += sun.color * spec * half3(0.85, 0.95, 0.75);
+                }
                 c = ApplyHaze(c, i.positionWS);
                 c = DisxTonemap(c, i.positionCS);
                 return half4(c, 1);
