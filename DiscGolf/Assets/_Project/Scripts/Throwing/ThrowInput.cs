@@ -135,8 +135,10 @@ namespace DiscGolf.Throwing
             Vector3 v = release.RawVelocity;
             if (release.Source != ThrowInputMode.Caddie) // Caddie mode already sets its own speed
             {
-                v *= PowerCalibration;
-                release.SpinRps *= SpinCalibration;
+                // Putts always stay as thrown. A faster throw spins faster too, as a real one would.
+                float power = release.Type == ThrowType.Putt ? 1f : PowerCalibration;
+                v *= power;
+                release.SpinRps *= power * SpinCalibration;
             }
             // Caddie aims exactly where the player pointed; only real swings get the nudge.
             if (AimTarget != null && release.Source != ThrowInputMode.Caddie) v = ThrowMath.AimAssist(v, release.Position, AimTarget.position, AimAssist);

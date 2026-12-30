@@ -38,7 +38,7 @@ namespace DiscGolf.EditorTools
         public static string One(ThrowRecorder.Record rec)
         {
             var judge = new ReleaseJudge();
-            if (rec.Source == "Hands") { judge.FitHalf = 0.045f; judge.LostSpeed = 5f; }
+            if (rec.Source == "Hands") judge.LostSpeed = 5f;
             if (rec.Samples.Count == 0) return $"  {rec.When}: no samples ({rec.Problem})";
             judge.Begin(rec.Samples[0].T - 1.0);
             foreach (var s in rec.Samples) judge.Add(s, rec.BodyForward);

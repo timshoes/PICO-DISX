@@ -60,7 +60,7 @@ namespace DiscGolf.Throwing
             string tilt = Mathf.Abs(_r.HyzerDegrees) < 3f ? "flat" : $"{Mathf.Abs(_r.HyzerDegrees):0}° {(_r.HyzerDegrees > 0f ? "hyzer (outer edge down)" : "anhyzer (outer edge up)")}";
             float climb = Mathf.Asin(Mathf.Clamp(_r.Velocity.normalized.y, -1f, 1f)) * Mathf.Rad2Deg;
             float late = _r.LateBy * 1000f;
-            string timing = late > 60f ? $"{late:0} ms late (counted at your fastest point)" : late < -15f ? $"{-late:0} ms before your fastest point" : "right on time";
+            string timing = late > 60f ? $"{late:0} ms late (counted at your fastest point)" : late < -45f ? $"{-late:0} ms before your fastest point" : "right on time";
             string far = landed != null ? $"<b>{landed.HorizontalDistance:0} m</b>  ({landed.HorizontalDistance * 3.281f:0} ft)" : "<b>...</b>";
             return $"{far}\nHand speed  {_r.RawVelocity.magnitude:0.0} m/s  ({_r.RawVelocity.magnitude * 2.237f:0} mph)\n{_r.Type}, tilt  {tilt}\n" +
                    $"Height  {Mathf.Abs(climb):0}° {(climb >= 0f ? "up" : "down")}\nSpin  {Mathf.Abs(_r.SpinRps) * 60f:0} rpm" +

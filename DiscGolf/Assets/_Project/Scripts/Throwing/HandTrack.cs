@@ -74,9 +74,12 @@ namespace DiscGolf.Throwing
                 if (Vector3.Distance(_s[i].P, expected) <= room) return false;
                 if (i >= 2 && Fits(i, i - 1, i - 2)) return false;
                 if (i <= _s.Count - 3 && Fits(i, i + 1, i + 2)) return false;
+                if (i >= 3 && Fits(i, i - 2, i - 3)) return false;
+                if (i <= _s.Count - 4 && Fits(i, i + 2, i + 3)) return false;
                 return true;
             }
-            return i == 0 ? !Fits(0, 1, 2) : !Fits(i, i - 1, i - 2);
+            return i == 0 ? !Fits(0, 1, 2) && !Fits(0, 2, 3)
+                          : !Fits(i, i - 1, i - 2) && !(i >= 3 && Fits(i, i - 2, i - 3));
         }
 
         /// <summary>Does sample i lie where samples b and c, carried on in a straight line, would put it?</summary>
@@ -106,9 +109,20 @@ namespace DiscGolf.Throwing
                 if (g < 0.06) { gap += g; gaps++; }
             }
             if (gaps > 0) half = Mathf.Max(half, (float)(gap / gaps) * 2.2f);
-            // Near the end of the record there are fewer samples after the moment: reach further back.
-            double back = half + Math.Max(0.0, half - (Last.T - at)) * 0.6;
-            double ahead = half + Math.Max(0.0, half - (at - _s[0].T)) * 0.6;
+            double back = half, ahead = half;
+            // A dropped frame leaves a hole: always reach two good samples each way, if there are any near.
+            for (int i = near, k = 0; i >= 0 && k < 2; i--)
+            {
+                double u = at - _s[i].T;
+                if (u > 0.075) break;
+                if (u > 1e-4 && !Glitch(i) && ++k == 2) back = Math.Max(back, u);
+            }
+            for (int i = near, k = 0; i < _s.Count && k < 2; i++)
+            {
+                double u = _s[i].T - at;
+                if (u > 0.075) break;
+                if (u > 1e-4 && !Glitch(i) && ++k == 2) ahead = Math.Max(ahead, u);
+            }
 
             // position = c0 + c1 x + c2 x² + c3 x³, x = (t - at) / half. The cubic follows how sharply a
             // fast swing speeds up and slows down; without it, the speed at the peak reads low.
@@ -129,7 +143,7 @@ namespace DiscGolf.Throwing
                 if (dt < -1e-4) before++; else if (dt > 1e-4) after++;
             }
             if (n < 3 || last == first) return false;
-            int terms = n >= 5 && before >= 2 && after >= 2 ? 4 : n >= 4 ? 3 : 2;
+            int terms = n >= 5 && before >= 2 && after >= 2 ? 4 : n >= 3 ? 3 : 2;
             if (!Solve(terms) && !(terms > 2 && Solve(terms = 2))) return false;
 
             m.Velocity = s_Out[1] / half;

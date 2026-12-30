@@ -39,7 +39,7 @@ namespace DiscGolf.Flight
         /// Points of the flight from the release, every <see cref="Step"/> s, up to the top of the
         /// climb (or <paramref name="maxSeconds"/>). Returns the highest point.
         /// </summary>
-        public static Vector3 ToApex(DiscSpec spec, ThrowRelease r, List<Vector3> points, float maxSeconds = 4f, bool toApex = true)
+        public static Vector3 ToApex(DiscSpec spec, ThrowRelease r, List<Vector3> points, float maxSeconds = 4f, bool toApex = true, float drop = 30f)
         {
             points?.Clear();
             r.WobbleDegrees = 0f;
@@ -55,7 +55,7 @@ namespace DiscGolf.Flight
                 points?.Add(p);
                 if (p.y > apex.y) apex = p;
                 if (toApex && s.Velocity.y <= 0) break;
-                if (p.y < r.Position.y - 30f) break;
+                if (p.y < r.Position.y - drop) break;
             }
             return apex;
         }

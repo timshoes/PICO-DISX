@@ -2735,7 +2735,7 @@ MonoBehaviour:
   LetGoGrip: 0.45
   Judge:
     LookBack: 0.12
-    FitHalf: 0.045
+    FitHalf: 0.033
     FastestHand: 25
     StaleAfter: 0.12
     LostSpeed: 5

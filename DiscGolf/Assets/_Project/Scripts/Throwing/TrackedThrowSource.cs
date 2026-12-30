@@ -121,7 +121,7 @@ namespace DiscGolf.Throwing
                 // Out of sight: the disc waits in the hand until it is seen again, or is let go.
                 if (Held == null) return;
                 _goneFor = IsAvailable ? 0f : _goneFor + Time.deltaTime;
-                if (_goneFor > 2.5f) { _goneFor = 0f; _gripLatched = false; DropHeld("nothing in the hand any more"); return; }
+                if (_goneFor > 2.5f) { _goneFor = 0f; _gripLatched = false; DropHeld("nothing in the hand any more"); Hub.Tell("The controller is off, so the disc went back in the bag."); return; }
                 var lost = Judge.Step(now, false, !_gripLatched, bodyFwd);
                 if (lost.Kind != ReleaseJudge.Kind.None) Release(lost);
                 return;
@@ -163,6 +163,7 @@ namespace DiscGolf.Throwing
 
         double _now;
         float _goneFor;
+        bool _loggedHz;
         static readonly System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem> s_Displays = new System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem>();
 
         /// <summary>
@@ -176,6 +177,7 @@ namespace DiscGolf.Throwing
             float hz = 0f;
             SubsystemManager.GetSubsystems(s_Displays);
             foreach (var d in s_Displays) if (d.running && d.TryGetDisplayRefreshRate(out var r) && r > 30f) { hz = r; break; }
+            if (!_loggedHz) { _loggedHz = true; Debug.Log($"[DISX] {Mode}: display refresh {hz:0} Hz"); }
             if (hz <= 0f || _now <= 0.0) return clock;
             double period = 1.0 / hz, t = _now + System.Math.Max(1.0, System.Math.Round((clock - _now) / period)) * period;
             double drift = clock - t;
@@ -374,11 +376,11 @@ namespace DiscGolf.Throwing
             if (Time.time < _nextPreview) return;
             _nextPreview = Time.time + 0.1f;
             _preview.enabled = SkyAim.LineMaterial != null;
-            float speed = (_lastSpeed > 0f ? _lastSpeed : FirstPreviewSpeed) * Hub.PowerCalibration;
+            float speed = (_lastSpeed > 0f ? _lastSpeed : FirstPreviewSpeed) * (IsPutt(Held, 9f) ? 1f : Hub.PowerCalibration);
             float spin = ThrowMath.SpinRps(speed, ThrowType.Backhand, RightHanded);
             Vector3 dir = SkyAim.Refine(ref _previewPitch, Rig.Head.transform.forward, Held.Spec, from, speed, spin);
             var r = new ThrowRelease { Position = from, Velocity = dir * speed, RawVelocity = dir * speed, SpinRps = spin };
-            FlightPredict.ToApex(Held.Spec, r, _previewPath, 6f, false);
+            FlightPredict.ToApex(Held.Spec, r, _previewPath, 6f, false, 1.5f);
             SkyAim.KeepShare(_previewPath, from.y - 1f, PreviewShare);
             _preview.positionCount = _previewPath.Count;
             for (int i = 0; i < _previewPath.Count; i++) _preview.SetPosition(i, _previewPath[i]);

@@ -317,7 +317,6 @@ namespace DiscGolf.EditorTools
             controller.GrabThreshold = 0.75f;
             // Bare hands: tracking often drops in the fastest part of a swing, and that counts as the release.
             hands.Judge.LostSpeed = 5f;
-            hands.Judge.FitHalf = 0.045f;
             var caddie = throwing.AddComponent<CaddieThrowSource>();
             caddie.Controller = controller;
             caddie.Hands = hands;
