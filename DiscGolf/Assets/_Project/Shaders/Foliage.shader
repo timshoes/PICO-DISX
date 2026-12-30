@@ -103,7 +103,9 @@ Shader "DiscGolf/Foliage"
                     half fade = unity_LODFade.x;
                     a *= fade >= 0 ? fade : 1.0 + fade;
                 #endif
-                clip(tex.a - _Cutoff * 0.5);   // also without MSAA (editor views)
+                // Without MSAA (alpha to coverage off) a lower cut showed a pale fringe of edge texels round
+                // every spray, and alpha-tested edges shimmered; cut at the true edge.
+                clip(tex.a - _Cutoff);
                 half3 tint = i.color.rgb * _ColourDepth;
                 half tl = dot(tint, half3(0.3, 0.55, 0.15));
                 tint = lerp(tl.xxx, tint, 0.7);
@@ -115,7 +117,10 @@ Shader "DiscGolf/Foliage"
                 Light sun = GetMainLight(shadowCoord);
                 half4 land = LandAtWorld(i.positionWS);
                 half cloud = DisxCloudShade(i.positionWS);
-                half shadow = SunReach(sun.shadowAttenuation, land) * cloud;
+                // Needles shading needles: thinner than a shadow-map texel and moving in the wind, full-strength
+                // self-shadow flickered across the crowns. Keep it soft; the crown depth term gives the shape.
+                half selfShade = lerp(0.45, 1.0, sun.shadowAttenuation);
+                half shadow = SunReach(selfShade, land) * cloud;
                 // The crown shadows its own far side, which is just where light shines through: the
                 // glow keeps some light there (the land map's mountain shade still stops it).
                 half shadowThrough = min(land.r, 0.4 + 0.6 * sun.shadowAttenuation) * cloud;

@@ -126,7 +126,7 @@ Shader "DiscGolf/Landscape"
             // One scanned surface, projected from above and from the side that faces most toward
             // the surface (two samples, not three: a phone GPU budget). Returns the grain (about 1 on
             // average) and adds its bumps to the course-space normal.
-            half3 Surface(float3 p, float3 nC, float layer, half bump, half far, inout float3 pert)
+            half3 Surface(float3 p, float3 nC, float layer, half bump, half far, inout float3 pert, float3 dpx, float3 dpy)
             {
                 // Far away the same scan, seven times larger: cliffs and meadows keep their grain at
                 // a hundred metres instead of blurring to one colour, and the repeat stops showing.
@@ -147,12 +147,17 @@ Shader "DiscGolf/Landscape"
                 if (wTop > 0.02)
                 {
                     float2 uv = p.xz * s;
+                    // Gradients from the fragment's top level: these samples sit inside branches, and
+                    // derivatives taken there are undefined along the edges of a branch (trail seams).
+                    float2 ux = dpx.xz * s, uy = dpy.xz * s;
+                    float2 ux2 = float2(ux.x * 0.80 - ux.y * 0.60, ux.x * 0.60 + ux.y * 0.80) * 0.77;
+                    float2 uy2 = float2(uy.x * 0.80 - uy.y * 0.60, uy.x * 0.60 + uy.y * 0.80) * 0.77;
                     // A second look at the same scan, turned and shifted, blended in in patches tens of
                     // metres across: the repeat stops reading as rows across a meadow.
                     float2 uv2 = float2(uv.x * 0.80 - uv.y * 0.60, uv.x * 0.60 + uv.y * 0.80) * 0.77 + 0.37;
-                    half mixW = saturate((SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, p.xz * 0.045).r - 0.5) * 4.0 + 0.5);
-                    half3 gA = SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv, layer).rgb;
-                    half3 gB = SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv2, layer).rgb;
+                    half mixW = saturate((SAMPLE_TEXTURE2D_GRAD(_DetailTex, sampler_DetailTex, p.xz * 0.045, dpx.xz * 0.045, dpy.xz * 0.045).r - 0.5) * 4.0 + 0.5);
+                    half3 gA = SAMPLE_TEXTURE2D_ARRAY_GRAD(_Grain, sampler_Grain, uv, layer, ux, uy).rgb;
+                    half3 gB = SAMPLE_TEXTURE2D_ARRAY_GRAD(_Grain, sampler_Grain, uv2, layer, ux2, uy2).rgb;
                     // Take out each scan's own blotches (anything larger than about a fifth of a repeat):
                     // repeated every few metres they lined up into rows across the meadows. The big
                     // light and dark patches come from the course-wide noise instead.
@@ -163,17 +168,18 @@ Shader "DiscGolf/Landscape"
                     g += (0.4 + (lerp(gA, gB, mixW) - 0.4) * k) * wTop;
                     if (bump > 0.01)
                     {
-                        half2 b = SAMPLE_TEXTURE2D_ARRAY(_Bumps, sampler_Grain, uv, layer).rg * 2.0 - 1.0;
+                        half2 b = SAMPLE_TEXTURE2D_ARRAY_GRAD(_Bumps, sampler_Grain, uv, layer, ux, uy).rg * 2.0 - 1.0;
                         pert += float3(b.x, 0, b.y) * wTop;
                     }
                 }
                 if (wSide > 0.02)
                 {
                     float2 uv = (xSide ? p.zy : p.xy) * s;
-                    g += SAMPLE_TEXTURE2D_ARRAY(_Grain, sampler_Grain, uv, layer).rgb * wSide;
+                    float2 sx = (xSide ? dpx.zy : dpx.xy) * s, sy = (xSide ? dpy.zy : dpy.xy) * s;
+                    g += SAMPLE_TEXTURE2D_ARRAY_GRAD(_Grain, sampler_Grain, uv, layer, sx, sy).rgb * wSide;
                     if (bump > 0.01)
                     {
-                        half2 b = SAMPLE_TEXTURE2D_ARRAY(_Bumps, sampler_Grain, uv, layer).rg * 2.0 - 1.0;
+                        half2 b = SAMPLE_TEXTURE2D_ARRAY_GRAD(_Bumps, sampler_Grain, uv, layer, sx, sy).rg * 2.0 - 1.0;
                         pert += (xSide ? float3(0, b.y, b.x) : float3(b.x, b.y, 0)) * wSide;
                     }
                 }
@@ -181,12 +187,26 @@ Shader "DiscGolf/Landscape"
                 pert *= Depth[li];
                 return max(1.0 + (g * 2.5 - 1.0) * Contrast[li], 0.05);
             }
+
+            // Near and far scales of the scan, cross-faded over a band instead of switched at one
+            // distance: a hard switch was a ring that moved with the player across trails and meadows.
+            half3 SurfaceAt(float3 p, float3 nC, float layer, half bump, half farW, inout float3 pert, float3 dpx, float3 dpy)
+            {
+                if (farW < 0.01) return Surface(p, nC, layer, bump, 0.0, pert, dpx, dpy);
+                if (farW > 0.99) return Surface(p, nC, layer, bump, 1.0, pert, dpx, dpy);
+                float3 pa = 0, pb = 0;
+                half3 a = Surface(p, nC, layer, bump, 0.0, pa, dpx, dpy);
+                half3 b = Surface(p, nC, layer, bump, 1.0, pb, dpx, dpy);
+                pert += lerp(pa, pb, farW);
+                return lerp(a, b, farW);
+            }
         #endif
 
             half4 frag(Varyings i) : SV_Target
             {
                 float3 n = normalize(i.normalWS);
                 float3 p = i.positionCourse;
+                float3 dpx = ddx(p), dpy = ddy(p);
                 half3 base = i.color.rgb;
                 // What is this surface? Read from its baked colour: foliage is green-led, sandstone
                 // red-led. Everything else (granite, dirt, wood) gets the plain treatment.
@@ -242,7 +262,7 @@ Shader "DiscGolf/Landscape"
                     float3 nC = normalize(mul((float3x3)_DisxCourseFromWorld, n));
                     float dist = length(GetCameraPositionWS() - i.positionWS);
                     half bump = _BumpStrength * saturate(1.6 - dist / 45.0);
-                    half far = dist > 70.0 + big * 25.0 ? 1.0 : 0.0;
+                    half far = saturate((dist - 62.0 - big * 25.0) / 16.0);
                     float layerA, layerB; half t;
                     if (id > 0.5) { layerA = id - 1.0; layerB = layerA; t = 0; }
                     else
@@ -265,11 +285,11 @@ Shader "DiscGolf/Landscape"
                     float3 pert = 0;
                     half3 g = 1;
                     if (_DisxDebug > 5.5) return half4(layerA / 8.0, t, far, 1);
-                    if (t < 0.98) g = Surface(p, nC, layerA, bump, far, pert);
+                    if (t < 0.98) g = SurfaceAt(p, nC, layerA, bump, far, pert, dpx, dpy);
                     if (t > 0.02)
                     {
                         float3 pertB = 0;
-                        half3 gB = Surface(p, nC, layerB, bump, far, pertB);
+                        half3 gB = SurfaceAt(p, nC, layerB, bump, far, pertB, dpx, dpy);
                         // Height blend: across a seam the rock shows first on its own high (bright)
                         // grains and the soil or grass keeps the hollows, instead of a soft cross-fade.
                         // No change at either end of the blend, so there is no edge where it starts.
