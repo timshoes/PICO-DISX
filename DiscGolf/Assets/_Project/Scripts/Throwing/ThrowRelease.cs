@@ -19,6 +19,8 @@ namespace DiscGolf.Throwing
         public float HyzerDegrees;        // positive = hyzer (outside edge down), negative = anhyzer
         public float NoseDegrees;         // positive = nose up
         public float WobbleDegrees;       // how far off its spin axis the disc leaves, 0 = clean
+        public float LateBy;              // tracked throws: how long after the hand's fastest point the fingers opened, s
+        public float WristRps;            // tracked throws: the hand's own turn about the disc's axis, in the throw's sense
         public ThrowType Type;
         public ThrowInputMode Source;
         public bool IsPractice;           // ambiguous release: returned to hand, not counted

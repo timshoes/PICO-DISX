@@ -1,185 +1,176 @@
-using System.Collections.Generic;
+using System;
 using UnityEngine;
 
 namespace DiscGolf.Throwing
 {
     /// <summary>
-    /// Decides when a held disc leaves the hand, for hands and controllers alike, so the player
-    /// never has to time a button or a finger to the millisecond.
+    /// Decides when a held disc leaves the hand and how it was moving at that moment.
     ///
-    /// The release is the first of:
-    /// 1. Apex: a strong forward swing lets go by itself at its fastest point, as it does in real
-    ///    disc golf when the arm out-pulls the grip. The stronger the swing, the closer to the very
-    ///    peak it lets go. The reach-back never counts (it moves away from the target), nor does a
-    ///    swing that has not come forward far enough, nor the first moment after a grab.
-    /// 2. Opening: the grip starting to open during a fast forward swing (no need to open fully).
-    /// 3. Opened: the grip fully open (a gentle putt or a toss), carried at the swing's recent peak.
-    /// 4. Lost: tracking dropping out in the fast part of a swing (hand tracking often does).
+    /// The player lets go: by easing off the grip button, or by opening the thumb and fingers. The
+    /// buttons and the cameras notice that late, so the exact moment is found afterwards:
+    /// 1. Where the grip began its final fall (the fingers started to open).
+    /// 2. From there, the hand's fastest point in the same swing, up to <see cref="LookBack"/> earlier.
+    ///    People let go a little after the fastest point, and a disc really slips out at that point.
+    /// Direction and speed are the hand's own path there. Nothing is boosted, and nothing steers it.
     ///
-    /// Velocity and tilt always come from the swing's fastest forward moment just before the
-    /// release, not the instant the decision is made, so a release that is decided a little late
-    /// still flies the way the arm threw it.
+    /// If the movement around that moment is not trustworthy (tracking lost, a jump, an impossible
+    /// speed) the decision says so, and the disc stays with the player instead of flying somewhere odd.
     ///
-    /// Pure logic with no Unity objects, so the editor self test can feed it recorded or
-    /// simulated swings.
+    /// Options, off by default: <see cref="SelfRelease"/> lets a strong swing go by itself at its peak.
+    ///
+    /// Pure logic with no scene objects, so tests and recorded throws can run through it.
     /// </summary>
-    [System.Serializable]
+    [Serializable]
     public class ReleaseJudge
     {
-        // ------------------------------------------------------------------ tuning
-        /// <summary>A forward swing at least this fast (m/s at the hand) lets go by itself at its apex.</summary>
-        public float ApexSpeed = 5.5f;
-        /// <summary>At <see cref="ApexSpeed"/> the hand must slow to this fraction of its peak first...</summary>
-        public float ApexDropSlow = 0.7f;
-        /// <summary>...and at <see cref="ApexSpeedFull"/> or faster, only to this fraction (it lets go right at the peak).</summary>
-        public float ApexDropFast = 0.9f;
-        public float ApexSpeedFull = 11f;
-        /// <summary>How far the hand must come forward from the back of the reach-back first (m).</summary>
-        public float MinForwardTravel = 0.3f;
-        /// <summary>No release by itself for this long after taking the disc (s).</summary>
-        public float GrabSettle = 0.3f;
-        /// <summary>During a forward swing faster than <see cref="OpeningSpeed"/>, a grip below this counts as letting go.</summary>
-        public float OpeningGrip = 0.85f;
-        public float OpeningSpeed = 3f;
-        /// <summary>Speeds above this between two samples are tracking glitches (m/s).</summary>
-        public float MaxSpeed = 22f;
-        /// <summary>Seconds of motion used for the release velocity.</summary>
-        public float VelocityWindow = 0.1f;
-        /// <summary>How far back a late release looks for the swing's fastest moment (s).</summary>
-        public float PeakLookback = 0.22f;
-        /// <summary>The release speed is the filtered hand speed within this many seconds of the release moment.</summary>
-        public float ReleaseSpan = 0.02f;
-        /// <summary>A swing faster than this throws when tracking drops (m/s).</summary>
-        public float LostSpeed = 5f;
-        /// <summary>Allow the apex release at all (a setting for players who want full control).</summary>
-        public bool AutoApex = true;
+        [Tooltip("How long before the fingers open the fastest point of the swing may lie (s).")]
+        public float LookBack = 0.12f;
+        [Tooltip("Half the stretch of movement the speed is fitted over (s).")]
+        public float FitHalf = 0.033f;
+        [Tooltip("A hand cannot move faster than this (m/s): above it, tracking jumped.")]
+        public float FastestHand = 25f;
+        [Tooltip("The newest good sample may be this old when the disc is let go out of sight (s).")]
+        public float StaleAfter = 0.12f;
+        [Tooltip("Bare hands: a swing faster than this (m/s) throws when tracking drops. 0 = never.")]
+        public float LostSpeed = 0f;
+        [Tooltip("Option: a strong forward swing lets go by itself at its fastest point.")]
+        public bool SelfRelease = false;
+        [Tooltip("Self-release only for swings faster than this (m/s).")]
+        public float SelfReleaseSpeed = 5.5f;
 
-        // ------------------------------------------------------------------ state
-        readonly VelocityWindow _window = new VelocityWindow();
-        readonly List<(double t, Vector3 up)> _ups = new List<(double, Vector3)>(64);
+        const float Settle = 0.3f;          // s after taking the disc before anything can self-release
+        const float MinForwardTravel = 0.3f;
+
+        readonly HandTrack _track = new HandTrack();
         double _grabTime;
-        float _rearmost;        // the farthest back the hand has been, along the throw direction
+        float _held;                        // how firmly the grip has been closed
+        float _rearmost;
         bool _hasRear;
 
-        public enum Kind { None, Apex, Opening, Opened, Lost }
+        public enum Kind { None, LetGo, Lost, Self }
 
         public struct Decision
         {
             public Kind Kind;
-            /// <summary>When the disc left the hand (the swing's fastest moment for a late decision).</summary>
+            /// <summary>When the disc left the hand.</summary>
             public double Time;
+            /// <summary>When the fingers began to open, and when that was noticed.</summary>
+            public double Opened, Noticed;
             public Vector3 Velocity;
-            /// <summary>The disc's up direction at <see cref="Time"/> (its tilt as it left the hand).</summary>
+            public Vector3 Position;
+            /// <summary>Radians per second about the axis.</summary>
+            public Vector3 Turn;
             public Vector3 DiscUp;
-            public bool HasVelocity;
-            public float PeakSpeed;
+            public float FitError;
+            /// <summary>Empty when the movement can be trusted; otherwise what went wrong, for the player.</summary>
+            public string Problem;
+            public bool Ok => Kind != Kind.None && string.IsNullOrEmpty(Problem);
+            /// <summary>How long after the fastest point the fingers opened (s, negative = before).</summary>
+            public float LateBy => (float)(Opened - Time);
             public string Reason => Kind switch
             {
-                Kind.Apex => "apex of the swing",
-                Kind.Opening => "grip opening mid-swing",
-                Kind.Opened => "grip opened",
+                Kind.LetGo => "let go",
                 Kind.Lost => "tracking lost mid-swing",
+                Kind.Self => "self-release",
                 _ => "-",
             };
         }
 
-        public VelocityWindow Window => _window;
+        public HandTrack Track => _track;
 
         public void Begin(double now)
         {
-            _window.Clear();
-            _ups.Clear();
+            _track.Clear();
             _grabTime = now;
+            _held = 0f;
             _hasRear = false;
         }
 
-        /// <summary>Record one tracked frame of the held disc.</summary>
-        public void Add(double now, Vector3 grabPoint, Vector3 discUp, Vector3 bodyForward)
+        public void Add(HandTrack.Sample s, Vector3 bodyForward)
         {
-            _window.Add(now, grabPoint);
-            _ups.Add((now, discUp));
-            while (_ups.Count > 2 && now - _ups[0].t > 0.6) _ups.RemoveAt(0);
-            float along = Vector3.Dot(Flat(grabPoint), Flat(bodyForward).normalized);
+            _track.Add(s);
+            _held = Mathf.Max(_held, s.Grip);
+            float along = Vector3.Dot(s.P, Flat(bodyForward).normalized);
             if (!_hasRear || along < _rearmost) { _rearmost = along; _hasRear = true; }
         }
 
-        /// <summary>
-        /// Decide for this frame. <paramref name="gripOpen"/> is the latched "fully open" state,
-        /// <paramref name="grip"/> the raw 0..1 grip, <paramref name="tracked"/> false when the
-        /// hand or controller is not tracked this frame (no sample was added).
-        /// </summary>
-        public Decision Step(double now, bool tracked, float grip, bool gripOpen, Vector3 bodyForward, Vector3 grabPoint)
+        /// <param name="tracked">False when the hand or controller has no position this frame.</param>
+        /// <param name="gripOpen">The grip has opened (only true when the grip itself can be trusted).</param>
+        public Decision Step(double now, bool tracked, bool gripOpen, Vector3 bodyForward)
         {
-            var none = new Decision { Kind = Kind.None };
-            float swingPeak = _window.SmoothedPeak(now, 0.3f, MaxSpeed, out double peakTime);
-            bool settled = now - _grabTime >= GrabSettle;
-
+            if (gripOpen) return LetGo(now);
             if (!tracked)
             {
-                float p = _window.SmoothedPeak(now, 0.25f, MaxSpeed, out double pt);
-                if (settled && p >= LostSpeed && Forward(pt, bodyForward)) return Make(Kind.Lost, pt);
-                return none;
+                if (LostSpeed > 0f && now - _grabTime >= Settle && _track.TryPeak(now - 0.25, now, FitHalf, out var pt, out float p)
+                    && p >= LostSpeed && _track.TryMotion(pt, FitHalf, out var pm) && Forward(pm.Velocity, bodyForward))
+                    return Make(Kind.Lost, pt, pt, now);
+                return default;
             }
-
-            if (gripOpen) return Late(Kind.Opened, now, bodyForward);
-
-            if (OpeningGrip > 0f && grip < OpeningGrip)
+            if (SelfRelease && now - _grabTime >= Settle && _track.Count > 4)
             {
-                float fast = _window.SmoothedPeak(now, 0.12f, MaxSpeed, out double ft);
-                if (fast >= OpeningSpeed && Forward(ft, bodyForward)) return Late(Kind.Opening, now, bodyForward);
+                if (!_track.TryPeak(now - 0.3, now, FitHalf, out var pt, out float peak) || peak < SelfReleaseSpeed) return default;
+                if (now - pt < 0.008 || !_track.TryMotion(now, FitHalf, out var cur) || !_track.TryMotion(pt, FitHalf, out var pm)) return default;
+                float along = Vector3.Dot(_track.Last.P, Flat(bodyForward).normalized);
+                float drop = Mathf.Lerp(0.7f, 0.9f, Mathf.InverseLerp(5.5f, 11f, peak));
+                if (along - _rearmost >= MinForwardTravel && Forward(pm.Velocity, bodyForward) && cur.Velocity.magnitude < peak * drop)
+                    return Make(Kind.Self, pt, pt, now);
             }
-
-            if (AutoApex && settled && swingPeak >= ApexSpeed && now - peakTime > 0.008 && Forward(peakTime, bodyForward))
-            {
-                float along = Vector3.Dot(Flat(grabPoint), Flat(bodyForward).normalized);
-                if (_hasRear && along - _rearmost >= MinForwardTravel)
-                {
-                    float current = _window.SmoothedPeak(now, 0.03f, MaxSpeed, out _);
-                    float k = Mathf.InverseLerp(ApexSpeed, ApexSpeedFull, swingPeak);
-                    float drop = Mathf.Lerp(ApexDropSlow, ApexDropFast, k);
-                    if (current < swingPeak * drop) return Make(Kind.Apex, peakTime);
-                }
-            }
-            return none;
+            return default;
         }
 
-        /// <summary>A release decided now: carry the speed of the fastest forward moment just before.</summary>
-        Decision Late(Kind kind, double now, Vector3 bodyForward)
+        Decision LetGo(double now)
         {
-            var d = Make(kind, now);
-            float peak = _window.SmoothedPeak(now, PeakLookback, MaxSpeed, out double pt);
-            if (peak > 1.5f && Forward(pt, bodyForward) &&
-                true)
+            if (_track.Count < 4 || now - _track.Last.T > StaleAfter)
+                return new Decision { Kind = Kind.LetGo, Time = now, Opened = now, Noticed = now, DiscUp = Vector3.up, Problem = "Lost sight of your hand. The disc is still with you." };
+
+            // Where the grip began its final fall.
+            int open = _track.Count - 1;
+            while (open > 0 && _track[open].Grip < _held * 0.9f && now - _track[open].T < 0.15) open--;
+            double opened = _track[open].T;
+
+            // The fastest point of the same swing: walk back from there while the hand keeps heading
+            // the same way, so a reach-back is never mistaken for the throw.
+            double best = opened; float bestScore = 0f;
+            Vector3 heading = Vector3.zero;
+            for (int i = open; i >= 0 && opened - _track[i].T <= LookBack + 1e-6; i--)
             {
-                var dp = Make(kind, pt);
-                if (dp.HasVelocity && (!d.HasVelocity || dp.Velocity.magnitude > d.Velocity.magnitude)) d = dp;
+                if (_track.Glitch(i) || !_track.TryMotion(_track[i].T, FitHalf, out var m)) continue;
+                float speed = m.Velocity.magnitude;
+                if (heading != Vector3.zero && Vector3.Dot(heading, m.Velocity) <= 0f) break;
+                if (speed > 1f) heading = m.Velocity;
+                float score = speed * (1f - 0.25f * (float)(opened - _track[i].T) / LookBack);
+                if (score > bestScore) { bestScore = score; best = _track[i].T; }
             }
+            // And while the fingers were opening.
+            for (int i = open + 1; i < _track.Count; i++)
+            {
+                if (_track.Glitch(i) || !_track.TryMotion(_track[i].T, FitHalf, out var m)) continue;
+                if (heading != Vector3.zero && Vector3.Dot(heading, m.Velocity) <= 0f) break;
+                if (m.Velocity.magnitude > bestScore) { bestScore = m.Velocity.magnitude; best = _track[i].T; }
+            }
+            return Make(Kind.LetGo, best, opened, now);
+        }
+
+        Decision Make(Kind kind, double at, double opened, double now)
+        {
+            var d = new Decision { Kind = kind, Time = at, Opened = opened, Noticed = now, DiscUp = Vector3.up };
+            if (!_track.TryMotion(at, FitHalf, out var m)) { d.Problem = "Lost sight of your hand. The disc is still with you."; return d; }
+            var s = _track[_track.IndexAt(at)];
+            d.Velocity = m.Velocity; d.Turn = m.Turn; d.FitError = m.Error; d.Position = s.P; d.DiscUp = s.DiscUp;
+            float speed = m.Velocity.magnitude;
+            // The headset measures the hand's velocity too (it has motion sensors): when the two agree
+            // roughly, the average is steadier than either.
+            if (_track.TryDeviceVelocity(at, 0.012f, out var dv) && (dv - m.Velocity).magnitude < Mathf.Max(0.6f, speed * 0.3f))
+                d.Velocity = (dv + m.Velocity) * 0.5f;
+            if (speed > FastestHand || m.Error > 0.02f + speed * 0.004f)
+                d.Problem = "Tracking jumped during that swing. The disc is still with you.";
             return d;
         }
 
-        Decision Make(Kind kind, double at)
+        static bool Forward(Vector3 v, Vector3 bodyForward)
         {
-            bool ok = _window.TryEstimate(at, VelocityWindow, MaxSpeed, out var v, out float peak);
-            // The window average reads low on a short, sharp swing: use the filtered speed right at
-            // the release moment when it is faster.
-            if (_window.SmoothedVelocity(at, ReleaseSpan, MaxSpeed, out var vs) && vs.magnitude > v.magnitude) { v = vs; ok = true; }
-            return new Decision { Kind = kind, Time = at, Velocity = v, HasVelocity = ok, PeakSpeed = peak, DiscUp = UpAt(at) };
-        }
-
-        Vector3 UpAt(double t)
-        {
-            if (_ups.Count == 0) return Vector3.up;
-            var best = _ups[_ups.Count - 1];
-            foreach (var u in _ups) if (u.t <= t) best = u; else break;
-            return best.up;
-        }
-
-        /// <summary>The swing around <paramref name="at"/> heads toward the target, not back into the reach-back.</summary>
-        public bool Forward(double at, Vector3 bodyForward)
-        {
-            if (!_window.TryEstimate(at, VelocityWindow, MaxSpeed, out var v, out _)) return false;
-            Vector3 flat = Flat(v);
-            return flat.magnitude > 1e-3f && Vector3.Dot(flat.normalized, Flat(bodyForward).normalized) > 0.5f;
+            Vector3 f = Flat(v);
+            return f.magnitude > 1e-3f && Vector3.Dot(f.normalized, Flat(bodyForward).normalized) > 0.5f;
         }
 
         static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);

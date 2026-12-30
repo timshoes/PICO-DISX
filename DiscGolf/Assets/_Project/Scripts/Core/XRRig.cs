@@ -20,7 +20,7 @@ namespace DiscGolf.Core
 
         static readonly List<XRDisplaySubsystem> s_Displays = new List<XRDisplaySubsystem>();
 
-        Transform TrackingSpace => Origin != null && Origin.CameraFloorOffsetObject != null
+        public Transform TrackingSpace => Origin != null && Origin.CameraFloorOffsetObject != null
             ? Origin.CameraFloorOffsetObject.transform
             : transform;
 

@@ -8,7 +8,7 @@ namespace DiscGolf.Throwing
 {
     /// <summary>
     /// The one input layer every throw goes through. It picks the active source (hands, controller
-    /// or Caddie aim-and-flick), applies the forgiveness settings, and launches the disc. Sources
+    /// or Caddie aim-and-flick), applies the optional calibration (neutral by default), and launches the disc. Sources
     /// never launch discs themselves, so flight, scoring and the AI caddie see the same data
     /// whichever way the player threw.
     /// </summary>
@@ -30,13 +30,15 @@ namespace DiscGolf.Throwing
         /// <summary>The basket itself, whatever aim assist is nudging toward (set from AimTarget at start).</summary>
         public Transform Basket;
 
-        [Header("Forgiveness")]
-        [Tooltip("Small boost for indoor swings, which are shorter than a real run-up. 1 = your real hand speed.")]
-        [Range(1f, 3f)] public float ArmSpeedScale = 1.15f;
-        [Tooltip("Max degrees a throw is nudged toward the target line. 0 = off.")]
-        [Range(0f, 15f)] public float AimAssistDegrees = 5f;
-        [Tooltip("Hand speeds above this are tracking spikes, not throws (m/s, before scaling).")]
-        public float WobbleClampSpeed = 22f;
+        [Header("Options (all neutral by default: the disc does what the hand did)")]
+        [Tooltip("Optional calibration for players with little room to swing. 1 = your real hand speed.")]
+        [Range(0.5f, 3f)] public float PowerCalibration = 1f;
+        [Tooltip("Optional calibration of spin. 1 = as measured.")]
+        [Range(0.5f, 2f)] public float SpinCalibration = 1f;
+        [Tooltip("Optional: max degrees a throw is nudged toward the target. 0 = off.")]
+        [Range(0f, 15f)] public float AimAssist = 0f;
+        [Tooltip("Optional: a strong swing lets go of the disc by itself at its fastest point.")]
+        public bool SelfRelease = false;
         [Tooltip("Releases slower than this return to the hand as a practice throw (m/s, before scaling).")]
         public float MinThrowSpeed = 0.8f;
 
@@ -67,6 +69,7 @@ namespace DiscGolf.Throwing
             Instance = this;
             if (Basket == null) Basket = AimTarget;
             foreach (var s in Sources) if (s != null) s.Hub = this;
+            if (GetComponent<ThrowReadout>() == null) gameObject.AddComponent<ThrowReadout>();
         }
 
         void Update()
@@ -104,14 +107,19 @@ namespace DiscGolf.Throwing
             Debug.Log($"[DISX] Throw mode set to {Mode}");
         }
 
+        /// <summary>Something the player should know about a throw that did not count (shown in the readout).</summary>
+        public event System.Action<string> Notice;
+        public void Tell(string message)
+        {
+            LastResult = message;
+            Debug.Log("[DISX] " + message);
+            Notice?.Invoke(message);
+        }
+
         /// <summary>
         /// Called by a source when the disc leaves the hand. <paramref name="release"/> carries the
-        /// raw measured velocity; forgiveness is applied here.
+        /// raw measured velocity; optional calibration is applied here.
         /// </summary>
-        /// <summary>Raised when a strong swing let the disc go by itself at its apex.</summary>
-        public event System.Action AutoReleased;
-        public void NoteAutoRelease() => AutoReleased?.Invoke();
-
         public void Submit(ThrowRelease release, DiscFlight disc)
         {
             float rawSpeed = release.RawVelocity.magnitude;
@@ -127,11 +135,11 @@ namespace DiscGolf.Throwing
             Vector3 v = release.RawVelocity;
             if (release.Source != ThrowInputMode.Caddie) // Caddie mode already sets its own speed
             {
-                if (rawSpeed > WobbleClampSpeed) v = v / rawSpeed * WobbleClampSpeed;
-                v *= ArmSpeedScale;
+                v *= PowerCalibration;
+                release.SpinRps *= SpinCalibration;
             }
             // Caddie aims exactly where the player pointed; only real swings get the nudge.
-            if (AimTarget != null && release.Source != ThrowInputMode.Caddie) v = ThrowMath.AimAssist(v, release.Position, AimTarget.position, AimAssistDegrees);
+            if (AimTarget != null && release.Source != ThrowInputMode.Caddie) v = ThrowMath.AimAssist(v, release.Position, AimTarget.position, AimAssist);
             release.Velocity = v;
 
             LastRelease = release;

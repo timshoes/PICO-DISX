@@ -2633,9 +2633,10 @@ MonoBehaviour:
   Bag: {fileID: 2143094156}
   AimTarget: {fileID: 1216601732}
   Basket: {fileID: 0}
-  ArmSpeedScale: 1.15
-  AimAssistDegrees: 5
-  WobbleClampSpeed: 22
+  PowerCalibration: 1
+  SpinCalibration: 1
+  AimAssist: 0
+  SelfRelease: 0
   MinThrowSpeed: 0.8
 --- !u!114 &828111657
 MonoBehaviour:
@@ -2697,24 +2698,17 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DiscGolf.Throwing.ControllerThrowSource
   GrabThreshold: 0.75
-  ReleaseThreshold: 0.6
-  VelocityWindowSeconds: 0.1
-  LostTrackingGrace: 0.3
+  LetGoGrip: 0.45
   Judge:
-    ApexSpeed: 5.5
-    ApexDropSlow: 0.7
-    ApexDropFast: 0.9
-    ApexSpeedFull: 11
-    MinForwardTravel: 0.3
-    GrabSettle: 0.3
-    OpeningGrip: 0.85
-    OpeningSpeed: 3
-    MaxSpeed: 22
-    VelocityWindow: 0.1
-    PeakLookback: 0.22
-    ReleaseSpan: 0.02
-    LostSpeed: 5
-    AutoApex: 1
+    LookBack: 0.12
+    FitHalf: 0.033
+    FastestHand: 25
+    StaleAfter: 0.12
+    LostSpeed: 0
+    SelfRelease: 0
+    SelfReleaseSpeed: 5.5
+  NoseShare: 0.35
+  CatchUpSeconds: 0.06
   HoldPositionOffset: {x: 0, y: 0.02, z: 0.05}
   HoldEulerOffset: {x: 0, y: 0, z: 0}
   PickUpRadius: 0.25
@@ -2723,8 +2717,8 @@ MonoBehaviour:
   FlyToHandSeconds: 0.3
   HandViewAngle: 75
   MinViewDistance: 0.25
-  ShortPuttDistance: 3
-  PreviewSpeed: 16
+  FirstPreviewSpeed: 12
+  PreviewShare: 0.5
 --- !u!114 &828111660
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -2738,24 +2732,17 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DiscGolf.Throwing.HandThrowSource
   GrabThreshold: 0.7
-  ReleaseThreshold: 0.5
-  VelocityWindowSeconds: 0.1
-  LostTrackingGrace: 0.3
+  LetGoGrip: 0.45
   Judge:
-    ApexSpeed: 5.5
-    ApexDropSlow: 0.7
-    ApexDropFast: 0.9
-    ApexSpeedFull: 11
-    MinForwardTravel: 0.3
-    GrabSettle: 0.3
-    OpeningGrip: 0.85
-    OpeningSpeed: 3
-    MaxSpeed: 22
-    VelocityWindow: 0.1
-    PeakLookback: 0.22
-    ReleaseSpan: 0.02
+    LookBack: 0.12
+    FitHalf: 0.045
+    FastestHand: 25
+    StaleAfter: 0.12
     LostSpeed: 5
-    AutoApex: 1
+    SelfRelease: 0
+    SelfReleaseSpeed: 5.5
+  NoseShare: 0.35
+  CatchUpSeconds: 0.06
   HoldPositionOffset: {x: 0, y: -0.03, z: 0.06}
   HoldEulerOffset: {x: 0, y: 0, z: 0}
   PickUpRadius: 0.25
@@ -2764,8 +2751,8 @@ MonoBehaviour:
   FlyToHandSeconds: 0.3
   HandViewAngle: 75
   MinViewDistance: 0.25
-  ShortPuttDistance: 3
-  PreviewSpeed: 16
+  FirstPreviewSpeed: 12
+  PreviewShare: 0.5
   PinchDistance: 0.025
   PinchClosed: 0.015
   PinchOpen: 0.06

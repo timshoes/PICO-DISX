@@ -54,6 +54,37 @@ namespace DiscGolf.Throwing
         }
 
         /// <summary>
+        /// Spin of a tracked throw, in the throw's own sense (always positive), revolutions per second:
+        ///
+        ///   spin = PivotShare x speed + WristShare x (turn of the hand about the disc's axis)
+        ///
+        /// The first part is the disc pivoting out of the fingers as the hand slows and the disc runs on:
+        /// it grows with speed. The second is the snap of the wrist and forearm. An ordinary swing turns
+        /// the hand about 0.15 rps for every m/s, which gives the 0.67 rps per m/s measured in real
+        /// throws (see <see cref="SpinRps"/>). How it splits between the two parts is ESTIMATED.
+        /// Bounded to 0.35 to 0.95 rps per m/s, so a tracking twitch cannot invent a spin.
+        /// </summary>
+        public const float PivotShare = 0.5f, WristShare = 1.15f;
+
+        public static float SpinFromSwing(float speed, float wristRps)
+        {
+            float spin = Mathf.Max(PivotShare * speed, 2.5f + 0.22f * speed) + WristShare * wristRps;
+            return Mathf.Clamp(spin, Mathf.Max(1.5f, 0.35f * speed), Mathf.Max(4.5f, 0.95f * speed));
+        }
+
+        /// <summary>
+        /// Wobble (degrees off the spin axis) from the hand tumbling as it lets go: the part of its turn
+        /// that is not about the disc's axis, against the disc's spin. The first 3 degrees are forgiven
+        /// (no swing is perfectly clean). ESTIMATED.
+        /// </summary>
+        public static float WobbleFrom(Vector3 turn, Vector3 discUp, float spinRps)
+        {
+            float off = Vector3.ProjectOnPlane(turn, discUp).magnitude;
+            float deg = Mathf.Atan2(off * 0.5f, Mathf.Max(Mathf.Abs(spinRps), 1f) * 2f * Mathf.PI) * Mathf.Rad2Deg;
+            return Mathf.Clamp(deg - 3f, 0f, 12f);
+        }
+
+        /// <summary>
         /// Release angles from the disc's up vector at release.
         /// Nose: positive when the leading edge is above the flight path.
         /// Hyzer: positive when the outside edge is down for this spin direction.

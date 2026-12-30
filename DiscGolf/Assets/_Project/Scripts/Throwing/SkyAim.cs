@@ -67,6 +67,30 @@ namespace DiscGolf.Throwing
             return Mathf.Atan2(d.y, run) * Mathf.Rad2Deg;
         }
 
+        /// <summary>
+        /// Keep the first part of a path, by length (Tim: the aim line shows half of the arc, so the
+        /// player looks toward the target but judges the rest).
+        /// </summary>
+        public static void KeepShare(List<Vector3> path, float groundY, float share = 0.5f)
+        {
+            for (int i = 1; i < path.Count; i++)
+                if (path[i].y < groundY) { path.RemoveRange(i + 1, path.Count - i - 1); break; }
+            float total = 0f;
+            for (int i = 1; i < path.Count; i++) total += Vector3.Distance(path[i - 1], path[i]);
+            float left = total * share;
+            for (int i = 1; i < path.Count; i++)
+            {
+                float step = Vector3.Distance(path[i - 1], path[i]);
+                if (step >= left)
+                {
+                    path[i] = Vector3.Lerp(path[i - 1], path[i], left / Mathf.Max(step, 1e-4f));
+                    path.RemoveRange(i + 1, path.Count - i - 1);
+                    return;
+                }
+                left -= step;
+            }
+        }
+
         /// <summary>Where a throw comes down, flying it ahead to <paramref name="groundY"/> with no obstacles.</summary>
         public static Vector3 Landing(DiscSpec spec, ThrowRelease r, float groundY)
         {

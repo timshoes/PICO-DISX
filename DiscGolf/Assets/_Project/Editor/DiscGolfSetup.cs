@@ -314,9 +314,10 @@ namespace DiscGolf.EditorTools
             var controller = throwing.AddComponent<ControllerThrowSource>();
             controller.HoldPositionOffset = new Vector3(0f, 0.02f, 0.05f);
             controller.HoldEulerOffset = new Vector3(0f, 0f, 0f);
-            // Analog grip: take at 75%, let go as soon as it eases below 60% (a late release reads slow).
             controller.GrabThreshold = 0.75f;
-            controller.ReleaseThreshold = 0.6f;
+            // Bare hands: tracking often drops in the fastest part of a swing, and that counts as the release.
+            hands.Judge.LostSpeed = 5f;
+            hands.Judge.FitHalf = 0.045f;
             var caddie = throwing.AddComponent<CaddieThrowSource>();
             caddie.Controller = controller;
             caddie.Hands = hands;

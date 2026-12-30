@@ -252,9 +252,7 @@ namespace DiscGolf.World
             }
             s.time = Random.Range(0f, _whoosh.length);
             s.Play();
-            // A firm, short pulse as the disc leaves the hand; harder throws a little firmer.
-            if (release.Source != ThrowInputMode.Hands)
-                Rumble(0f, 0.3f + 0.35f * Mathf.Clamp01(release.Speed / 25f), 0.06f);
+            // The pulse in the hand as the disc leaves it comes from the throw itself (ThrowHaptics).
         }
 
         // ---------------------------------------------------------------- vibration

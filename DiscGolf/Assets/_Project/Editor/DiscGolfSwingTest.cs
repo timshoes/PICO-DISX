@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Text;
 using DiscGolf.Throwing;
 using UnityEditor;
@@ -8,151 +7,160 @@ using UnityEngine;
 namespace DiscGolf.EditorTools
 {
     /// <summary>
-    /// Feeds simulated swings to the <see cref="ReleaseJudge"/> and checks when the disc leaves the
-    /// hand: strong swings let go by themselves at the apex, putts and tosses on the grip, reach-
-    /// backs, practice waggles and tracking jitter never throw. Each swing runs as a hand (72 Hz,
-    /// jitter, glitches) and as a controller (90 Hz, clean).
+    /// Feeds simulated swings, whose true speed and direction are known at every moment, to the
+    /// <see cref="ReleaseJudge"/>, and checks that the disc leaves when it should, along the hand's
+    /// path and at the hand's speed. Each swing runs as a controller (72 and 36 samples a second, half
+    /// a millimetre of noise) and as a bare hand (72 a second, 2 mm of noise, a jump now and then).
     /// Batch: -executeMethod DiscGolf.EditorTools.DiscGolfSwingTest.SwingSweep
-    /// What this proves: the timing and speed rules on known swings. What it cannot: how a real
-    /// arm feels, or the tracking quirks of a particular headset.
+    /// What this proves: the timing, speed and direction rules on known swings. What it cannot: how a
+    /// real arm feels, or the tracking quirks of a particular headset.
     /// </summary>
     public static class DiscGolfSwingTest
     {
-        struct Swing
+        class Swing
         {
             public string Name;
-            public float Peak;            // peak hand speed, m/s (0 = no forward pull)
-            public Func<double, double, float> Grip;  // (t, peakTime) -> grip 0..1
-            public ReleaseJudge.Kind Expect;
-            public float MinSpeedFraction;  // release speed at least this fraction of the peak
-            public double LatestAfterPeak;  // release no later than this after the peak (s)
-            public double DropAfterPeak;    // tracking lost from this long after the peak (<0 = never)
-            public float ReachBackSpeed;    // m/s
-            public bool Waggle;
+            public float Peak;                  // peak hand speed, m/s (0 = no forward pull)
+            public double OpenAt = 99;          // seconds after the peak that the fingers start to open
+            public double OpenTakes = 0.05;     // seconds for the grip to go from closed to open
+            public float GripWobble;            // how far the grip eases during the swing without letting go
+            public double Settle = 0;           // open this long after everything has stopped instead
+            public double HideFrom = 99, HideFor = 0; // out of sight, seconds after the peak
+            public float JumpAtOpen;            // tracking jumps by this much around the release, m
+            public bool SelfRelease;
+            public ReleaseJudge.Kind Expect = ReleaseJudge.Kind.LetGo;
+            public bool ExpectProblem;
+            public float MinShare = 0.93f, MaxShare = 1.05f;   // measured speed against the true peak speed
+            public bool HandsOnly, ControllerOnly;
         }
 
         [MenuItem("DiscGolf/Self Test/Swing Sweep")]
         public static void SwingSweep()
         {
-            var swings = new List<Swing>
+            var K = ReleaseJudge.Kind.None;
+            var swings = new[]
             {
-                new Swing { Name = "strong drive, grip held", Peak = 12f, Grip = (t, p) => 1f, Expect = ReleaseJudge.Kind.Apex, MinSpeedFraction = 0.85f, LatestAfterPeak = 0.05, DropAfterPeak = -1, ReachBackSpeed = 4f },
-                new Swing { Name = "medium drive, grip held", Peak = 7.5f, Grip = (t, p) => 1f, Expect = ReleaseJudge.Kind.Apex, MinSpeedFraction = 0.8f, LatestAfterPeak = 0.09, DropAfterPeak = -1, ReachBackSpeed = 3f },
-                new Swing { Name = "drive, let go late", Peak = 9f, Grip = (t, p) => t > p + 0.15 ? 0f : 1f, Expect = ReleaseJudge.Kind.Apex, MinSpeedFraction = 0.85f, LatestAfterPeak = 0.07, DropAfterPeak = -1, ReachBackSpeed = 3f },
-                new Swing { Name = "drive, fingers ease early", Peak = 9f, Grip = (t, p) => t > p - 0.03 ? 0.7f : 1f, Expect = ReleaseJudge.Kind.Opening, MinSpeedFraction = 0.75f, LatestAfterPeak = 0.0, DropAfterPeak = -1, ReachBackSpeed = 3f },
-                new Swing { Name = "putt, open after the push", Peak = 3f, Grip = (t, p) => t > p + 0.08 ? 0f : 1f, Expect = ReleaseJudge.Kind.Opened, MinSpeedFraction = 0.85f, LatestAfterPeak = 0.12, DropAfterPeak = -1, ReachBackSpeed = 1f },
-                new Swing { Name = "approach toss, open late", Peak = 4.5f, Grip = (t, p) => t > p + 0.18 ? 0f : 1f, Expect = ReleaseJudge.Kind.Opened, MinSpeedFraction = 0.8f, LatestAfterPeak = 0.22, DropAfterPeak = -1, ReachBackSpeed = 1.5f },
-                new Swing { Name = "drive, tracking drops at the peak", Peak = 10f, Grip = (t, p) => 1f, Expect = ReleaseJudge.Kind.None, MinSpeedFraction = 0.85f, LatestAfterPeak = 0.06, DropAfterPeak = 0.005, ReachBackSpeed = 3f },
-                new Swing { Name = "fast reach-back, then hold", Peak = 0f, Grip = (t, p) => 1f, Expect = ReleaseJudge.Kind.None, DropAfterPeak = -1, ReachBackSpeed = 8f },
-                new Swing { Name = "practice waggle, held", Peak = 0f, Grip = (t, p) => 1f, Expect = ReleaseJudge.Kind.None, DropAfterPeak = -1, ReachBackSpeed = 1f, Waggle = true },
-                new Swing { Name = "standing still, jittery", Peak = 0f, Grip = (t, p) => 1f, Expect = ReleaseJudge.Kind.None, DropAfterPeak = -1, ReachBackSpeed = 0f },
+                new Swing { Name = "drive, let go at the fastest point", Peak = 12f, OpenAt = 0 },
+                new Swing { Name = "drive, 60 ms late", Peak = 12f, OpenAt = 0.06 },
+                new Swing { Name = "drive, 100 ms late", Peak = 9f, OpenAt = 0.10 },
+                new Swing { Name = "drive, 40 ms early", Peak = 10f, OpenAt = -0.04, MinShare = 0.85f },
+                new Swing { Name = "drive, slow fingers", Peak = 10f, OpenAt = -0.02, OpenTakes = 0.12 },
+                new Swing { Name = "very fast drive", Peak = 17f, OpenAt = 0.03, MinShare = 0.88f },
+                new Swing { Name = "approach", Peak = 6f, OpenAt = 0.05 },
+                new Swing { Name = "putt", Peak = 3f, OpenAt = 0.04, MaxShare = 1.12f },
+                new Swing { Name = "drive, grip eases to 0.7 but holds on", Peak = 10f, GripWobble = 0.3f, Expect = K },
+                new Swing { Name = "drive, never let go", Peak = 12f, Expect = K },
+                new Swing { Name = "let go after stopping", Peak = 8f, Settle = 0.5, MinShare = 0f, MaxShare = 0.06f },
+                new Swing { Name = "held at the chest, out of sight", Peak = 0f, HideFrom = -0.5, HideFor = 0.6, Expect = K },
+                new Swing { Name = "seen again just before the release", Peak = 10f, OpenAt = 0.04, HideFrom = -0.25, HideFor = 0.12 },
+                new Swing { Name = "out of sight 40 ms before letting go", Peak = 10f, OpenAt = 0.04, HideFrom = 0.03, HideFor = 9, ControllerOnly = true },
+                new Swing { Name = "out of sight long before letting go", Peak = 10f, OpenAt = 0.15, HideFrom = -0.15, HideFor = 9, ExpectProblem = true, ControllerOnly = true },
+                new Swing { Name = "one-sample jump at the release", Peak = 9f, OpenAt = 0.02, JumpAtOpen = 0.5f, MinShare = 0.88f },
+                new Swing { Name = "bare hand vanishes at the fastest point", Peak = 10f, HideFrom = 0.02, HideFor = 9, Expect = ReleaseJudge.Kind.Lost, HandsOnly = true, MinShare = 0.85f },
+                new Swing { Name = "option: self-release", Peak = 11f, SelfRelease = true, Expect = ReleaseJudge.Kind.Self },
             };
 
             int pass = 0, total = 0;
             var sb = new StringBuilder("[DISX] Swing sweep\n");
             foreach (var s in swings)
-                foreach (bool hand in new[] { true, false })
+                foreach (var (hand, hz) in new[] { (false, 72f), (false, 36f), (true, 72f) })
                 {
+                    if ((hand && s.ControllerOnly) || (!hand && s.HandsOnly)) continue;
+                    // Many small shifts of the sampling, so nothing depends on where a sample falls.
+                    bool ok = true; string worst = "";
+                    for (int k = 0; k < 12; k++)
+                        if (!Run(s, hand, hz, k, out string line)) { ok = false; worst = line; break; }
+                        else if (k == 0) worst = line;
                     total++;
-                    bool ok = Run(s, hand, out string line);
                     if (ok) pass++;
-                    sb.Append($"  {(ok ? "PASS" : "FAIL")} {(hand ? "hand" : "controller")}: {s.Name}: {line}\n");
+                    sb.Append($"  {(ok ? "PASS" : "FAIL")} {(hand ? "hand" : "controller")} {hz:0} Hz: {s.Name}: {worst}\n");
                 }
+
+            foreach (var (name, ok) in MathChecks())
+            {
+                total++; if (ok) pass++;
+                sb.Append($"  {(ok ? "PASS" : "FAIL")} {name}\n");
+            }
             sb.Append($"  {pass} of {total} passed");
             Debug.Log(sb.ToString());
             if (Application.isBatchMode) EditorApplication.Exit(pass == total ? 0 : 3);
         }
 
-        static bool Run(Swing s, bool hand, out string line)
+        static (string, bool)[] MathChecks()
         {
-            var judge = new ReleaseJudge();
-            var rnd = new System.Random(hand ? 7 : 11);
-            float hz = hand ? 72f : 90f, dt = 1f / hz;
-            float jitter = hand ? 0.003f : 0.0005f;
-            Vector3 fwd = Vector3.forward;
-            Vector3 discUp = Quaternion.Euler(0f, 0f, 15f) * Vector3.up;  // 15 degrees of tilt
+            float typical = ThrowMath.SpinFromSwing(20f, 3f);
+            return new[]
+            {
+                ($"spin of an ordinary 20 m/s throw is {typical * 60f:0} rpm (measured players: 740 to 800)", typical * 60f > 720f && typical * 60f < 840f),
+                ("more wrist gives more spin, less wrist less", ThrowMath.SpinFromSwing(12f, 4f) > ThrowMath.SpinFromSwing(12f, 1f)),
+                ("a wild twist cannot invent spin", ThrowMath.SpinFromSwing(10f, 50f) <= 9.51f && ThrowMath.SpinFromSwing(10f, -50f) >= 3.49f),
+                ("a clean turn has no wobble", ThrowMath.WobbleFrom(Vector3.up * 15f, Vector3.up, 8f) == 0f),
+                ("a tumbling hand gives wobble", ThrowMath.WobbleFrom(Vector3.right * 25f, Vector3.up, 6f) > 3f),
+                ("backhand and forehand spin opposite ways, mirrored for the left hand",
+                    ThrowMath.SpinSign(ThrowType.Backhand, true) > 0 && ThrowMath.SpinSign(ThrowType.Forehand, true) < 0 &&
+                    ThrowMath.SpinSign(ThrowType.Backhand, false) < 0 && ThrowMath.SpinSign(ThrowType.Forehand, false) > 0),
+            };
+        }
 
-            // Timeline: settle 0.4 s, reach back, pause 0.1 s, pull through (speed sin^2), follow-through, rest.
-            Vector3 start = new Vector3(0.1f, 1.1f, 0f);
-            Vector3 back = new Vector3(-0.3f, 1.1f, -0.5f);
-            float reach = s.ReachBackSpeed > 0f ? Vector3.Distance(start, back) / s.ReachBackSpeed * 1.6f : 0f;
-            double pullStart = 0.4 + reach + 0.1;
-            float pullLen = 1.1f;
-            float pullT = s.Peak > 0f ? 2f * pullLen / s.Peak : 0f;
-            double peakTime = pullStart + pullT * 0.5;
-            double end = pullStart + pullT + 1.0;
-            if (s.Peak <= 0f) end = pullStart + 2.0;
+        const float PullLength = 1.2f;
+        const double PullStart = 1.3;
+
+        static bool Run(Swing s, bool hand, float hz, int shift, out string line)
+        {
+            var judge = new ReleaseJudge { SelfRelease = s.SelfRelease, LostSpeed = hand ? 5f : 0f, FitHalf = hand ? 0.045f : 0.033f };
+            var rnd = new System.Random(100 + shift);
+            double dt = 1.0 / hz;
+            float noise = hand ? 0.002f : 0.0005f;
+            double pull = s.Peak > 0f ? 2.0 * PullLength / s.Peak : 0.4, peak = PullStart + pull * 0.5;
+            double open = s.Settle > 0 ? PullStart + pull + s.Settle : peak + s.OpenAt;
+            Vector3 fwd = Vector3.forward, tilt = Quaternion.Euler(0f, 0f, 15f) * Vector3.up;
 
             judge.Begin(0.0);
+            bool latched = true, jumped = false;
             ReleaseJudge.Decision d = default;
-            double t = 0.0;
-            int frame = 0;
-            for (; t < end; t += dt, frame++)
+            for (double t = dt * shift / 12.0; t < PullStart + pull + 1.2; t += dt)
             {
-                Vector3 p = HandAt(t, s, start, back, reach, pullStart, pullT, pullLen);
-                p += new Vector3(Noise(rnd), Noise(rnd), Noise(rnd)) * jitter;
-                if (hand && frame % 97 == 50) p += new Vector3(0.06f, 0f, 0.06f);  // a tracking glitch now and then
-                bool tracked = s.DropAfterPeak < 0 || t < peakTime + s.DropAfterPeak;
-                float grip = s.Grip(t, peakTime);
-                if (tracked) judge.Add(t, p, discUp, fwd);
-                d = judge.Step(t, tracked, grip, grip <= 0.5f, fwd, p);
+                Vector3 p = At(s, t, pull);
+                p += new Vector3(N(rnd), N(rnd), N(rnd)) * noise;
+                if (hand && (int)(t * hz) % 97 == 50) p += new Vector3(0.08f, 0f, 0.05f);
+                if (s.JumpAtOpen > 0f && !jumped && t >= open) { p += Vector3.up * s.JumpAtOpen; jumped = true; }
+                float grip = 1f;
+                if (t > open) grip = Mathf.Clamp01(1f - (float)((t - open) / s.OpenTakes));
+                else if (s.GripWobble > 0f && Math.Abs(t - peak) < 0.08) grip = 1f - s.GripWobble;
+                if (latched && grip <= 0.45f) latched = false;
+                bool seen = t < peak + s.HideFrom || t > peak + s.HideFrom + s.HideFor;
+                if (seen)
+                    judge.Add(new HandTrack.Sample { T = t, P = p, R = Quaternion.Euler(0f, (float)(t * 400.0), 0f), DiscUp = tilt, Grip = grip }, fwd);
+                d = judge.Step(t, seen, !latched && (seen || !hand), fwd);
                 if (d.Kind != ReleaseJudge.Kind.None) break;
             }
 
-            var expect = s.Expect;
-            if (s.DropAfterPeak >= 0) expect = d.Kind == ReleaseJudge.Kind.Apex ? ReleaseJudge.Kind.Apex : ReleaseJudge.Kind.Lost;
-            if (d.Kind == ReleaseJudge.Kind.None)
+            if (s.Expect == ReleaseJudge.Kind.None || d.Kind == ReleaseJudge.Kind.None)
             {
-                line = expect == ReleaseJudge.Kind.None ? "held, no throw" : $"never released (expected {expect})";
-                return expect == ReleaseJudge.Kind.None;
+                line = d.Kind == ReleaseJudge.Kind.None ? "held on" : $"threw by mistake ({d.Kind})";
+                return d.Kind == s.Expect;
             }
-            float speed = d.Velocity.magnitude;
-            double rel = d.Time - peakTime;
-            float angle = Vector3.Angle(new Vector3(d.Velocity.x, 0f, d.Velocity.z), fwd);
-            float tilt = Vector3.Angle(d.DiscUp, discUp);
-            line = $"{d.Kind} {rel * 1000:+0;-0} ms from the peak, {speed:0.0} of {s.Peak:0.0} m/s, {angle:0} deg off line, tilt kept within {tilt:0} deg";
-            if (expect == ReleaseJudge.Kind.None) { line = "threw by mistake: " + line; return false; }
-            bool kindOk = d.Kind == expect;
-            bool speedOk = speed >= s.MinSpeedFraction * s.Peak;
-            bool timeOk = rel <= s.LatestAfterPeak + 1e-3 && rel >= -0.2;
-            if (!kindOk) line += $" (expected {expect})";
-            if (!speedOk) line += " (too slow)";
-            if (!timeOk) line += " (late)";
-            return kindOk && speedOk && timeOk && tilt < 1f;
+            if (s.ExpectProblem) { line = d.Ok ? $"accepted {d.Velocity.magnitude:0.0} m/s from bad data" : "refused, disc kept"; return !d.Ok; }
+            Vector3 real = (At(s, d.Time + 0.0005, pull) - At(s, d.Time - 0.0005, pull)) / 0.001f;
+            float speed = d.Velocity.magnitude, off = real.magnitude > 0.5f ? Vector3.Angle(d.Velocity, real) : 0f;
+            line = $"{d.Kind}, {(d.Time - peak) * 1000.0:+0;-0} ms from the fastest point, {speed:0.0} of {s.Peak:0.0} m/s, {off:0.0}° from the hand's path{(d.Ok ? "" : ", problem: " + d.Problem)}";
+            return d.Ok && d.Kind == s.Expect && speed >= s.MinShare * s.Peak && speed <= s.MaxShare * s.Peak && off < (hand ? 8f : 5f) && Vector3.Angle(d.DiscUp, tilt) < 0.1f;
         }
 
-        static Vector3 HandAt(double t, Swing s, Vector3 start, Vector3 back, float reach, double pullStart, float pullT, float pullLen)
+        /// <summary>Where the hand is: a reach-back, a pause, then a pull along a gentle curve with speed peak x sin².</summary>
+        static Vector3 At(Swing s, double t, double pull)
         {
+            Vector3 start = new Vector3(0.1f, 1.1f, 0f), back = new Vector3(-0.3f, 1.1f, -0.5f);
             if (t < 0.4) return start;
-            if (t < 0.4 + reach)
-            {
-                float u = (float)((t - 0.4) / reach);
-                return Vector3.Lerp(start, back, u * u * (3f - 2f * u));
-            }
-            if (s.Waggle)
-            {
-                // Small forward-and-back rehearsal swings around the reach-back, never letting go.
-                float w = Mathf.Sin((float)(t - pullStart) * Mathf.PI * 2f * 1.2f);
-                return back + new Vector3(0.1f * w, 0f, 0.18f * w);
-            }
-            if (s.Peak <= 0f || t < pullStart) return back;
-            // Pull through: speed v(u) = peak * sin^2(pi u), the path curving from the line to across the body.
-            float uu = Mathf.Clamp01((float)((t - pullStart) / pullT));
-            float dist = pullLen * (uu - Mathf.Sin(2f * Mathf.PI * uu) / (2f * Mathf.PI));
-            // Integrate a gently curving path by sampling the heading along the distance.
-            Vector3 p = back;
-            const int steps = 200;
-            float ds = pullLen / steps, done = 0f;
-            for (int i = 0; i < steps && done < dist; i++)
-            {
-                float step = Mathf.Min(ds, dist - done);
-                float a = Mathf.Lerp(-20f, 70f, (done + step * 0.5f) / pullLen) * Mathf.Deg2Rad;
-                p += new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * step;
-                done += step;
-            }
-            return p;
+            if (t < 1.1) { float u = (float)((t - 0.4) / 0.7); return Vector3.Lerp(start, back, u * u * (3f - 2f * u)); }
+            if (s.Peak <= 0f || t < PullStart) return back;
+            double x = Math.Min(1.0, (t - PullStart) / pull);
+            double along = PullLength * (x - Math.Sin(2.0 * Math.PI * x) / (2.0 * Math.PI));
+            // Heading turns steadily from 25 degrees left to 45 right over the pull: an arc.
+            double a0 = -25.0 * Math.PI / 180.0, k = 70.0 * Math.PI / 180.0 / PullLength, a = a0 + k * along;
+            return back + new Vector3((float)((Math.Cos(a0) - Math.Cos(a)) / k), (float)(along * 0.1), (float)((Math.Sin(a) - Math.Sin(a0)) / k));
         }
 
-        static float Noise(System.Random r) => (float)(r.NextDouble() * 2.0 - 1.0);
+        static float N(System.Random r) => (float)(r.NextDouble() * 2.0 - 1.0);
     }
 }

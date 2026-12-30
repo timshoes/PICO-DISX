@@ -12,7 +12,7 @@ namespace DiscGolf.Throwing
     {
         public override ThrowInputMode Mode => ThrowInputMode.Controller;
 
-        InputAction _position, _rotation, _tracked, _grip, _aimPosition, _aimRotation, _trigger;
+        InputAction _position, _rotation, _tracked, _grip, _velocity, _aimPosition, _aimRotation, _trigger;
         string _hand;
 
         void OnEnable() => BuildActions();
@@ -27,6 +27,8 @@ namespace DiscGolf.Throwing
             _rotation = Make("<XRController>" + _hand + "/deviceRotation");
             _tracked = Make("<XRController>" + _hand + "/isTracked", InputActionType.Button);
             _grip = Make("<XRController>" + _hand + "/grip");
+            // Sits inside the grip pose on every OpenXR controller; simply absent where it isn't offered.
+            _velocity = Make("<XRController>" + _hand + "/devicePose/velocity");
             _aimPosition = Make("<XRController>" + _hand + "/pointerPosition");
             _aimRotation = Make("<XRController>" + _hand + "/pointerRotation");
             _trigger = Make("<XRController>" + _hand + "/trigger");
@@ -41,17 +43,14 @@ namespace DiscGolf.Throwing
 
         void DisposeActions()
         {
-            foreach (var a in new[] { _position, _rotation, _tracked, _grip, _aimPosition, _aimRotation, _trigger })
+            foreach (var a in new[] { _position, _rotation, _tracked, _grip, _velocity, _aimPosition, _aimRotation, _trigger })
                 a?.Dispose();
         }
 
         protected override void Update()
         {
             if (Hub != null && _hand != (Hub.RightHanded ? "{RightHand}" : "{LeftHand}")) BuildActions();
-            bool had = IsBusy;
             base.Update();
-            // A small tick in the hand as the disc is taken from the bag.
-            if (!had && IsBusy && IsActiveSource) DiscGolf.World.WorldAudio.Rumble(0f, 0.18f, 0.03f);
         }
 
         /// <summary>Any XRController-shaped device is tracked, including OpenXR hand-interaction
@@ -95,24 +94,56 @@ namespace DiscGolf.Throwing
             return true;
         }
 
+        [Header("How the disc lies in the fist")]
+        [Tooltip("A controller's handle leans forward in a relaxed fist; the disc is level when it leans by this much (degrees). ESTIMATED.")]
+        public float HandleLean = 30f;
+        [Tooltip("A relaxed hand rolls its palm slightly down; the disc is level at this roll (degrees). ESTIMATED.")]
+        public float RelaxedRoll = 10f;
+
+        bool _forehand;
+        float _style;            // 0 = backhand grip, 1 = forehand grip (blends when it changes)
+        int _styleFrame = -1;
+
+        protected override bool GripTrusted => _grip != null && _grip.controls.Count > 0;
+        protected override bool IsForehand(ReleaseJudge.Decision d) => _forehand;
+
+        protected override bool TryGetDeviceVelocity(out Vector3 velocity)
+        {
+            velocity = default;
+            if (_velocity == null || _velocity.controls.Count == 0 || Rig == null || Rig.TrackingSpace == null) return false;
+            velocity = Rig.TrackingSpace.rotation * _velocity.ReadValue<Vector3>();
+            return velocity.sqrMagnitude > 1e-8f;
+        }
+
         /// <summary>
-        /// The disc sits flat in front of the fist, the way it is held by the rim: it points where the
-        /// controller points (left and right), and tilts with the wrist's roll (hyzer or anhyzer), but
-        /// not with the controller's own upward tilt, which made it stand on edge.
+        /// The disc is fixed in the fist and moves with it one to one, so the tilt you see is the tilt
+        /// that flies. Backhand (palm facing in): thumb on top, so the disc's top faces along the
+        /// handle toward the thumb. Turn the palm up and it becomes a forehand grip: the disc lies on
+        /// the fingers, its top facing out of the palm. The change happens only while the hand is slow.
+        /// OpenXR grip pose, in Unity's axes: +Z runs up the handle from little finger to thumb, and
+        /// -Y points away from the wrist, along the forearm.
         /// </summary>
         protected override Pose HoldPose(Pose palm, Vector3 palmNormal)
         {
-            Vector3 f = palm.rotation * Vector3.forward;
-            Vector3 flat = Vector3.ProjectOnPlane(f, Vector3.up);
-            if (flat.sqrMagnitude < 1e-4f) flat = Rig != null ? Rig.BodyForward : Vector3.forward;
-            flat.Normalize();
-            Vector3 cu = palm.rotation * Vector3.up;
-            Vector3 upInPlane = Vector3.ProjectOnPlane(cu, flat);
-            float roll = upInPlane.sqrMagnitude > 1e-4f ? Vector3.SignedAngle(Vector3.up, upInPlane, flat) : 0f;
-            roll = Mathf.Clamp(roll, -70f, 70f);
-            Quaternion rot = Quaternion.LookRotation(flat, Vector3.up) * Quaternion.Euler(0f, 0f, roll);
-            Vector3 pos = palm.position + rot * new Vector3(0f, -0.01f, 0.1f);
-            return new Pose(pos, rot);
+            Vector3 handle = palm.rotation * Vector3.forward, back = palm.rotation * Vector3.up;
+            float lean = HandleLean * Mathf.Deg2Rad, roll = RelaxedRoll * Mathf.Deg2Rad;
+            Vector3 thumbUp = Mathf.Cos(lean) * handle + Mathf.Sin(lean) * back;
+            Vector3 reach = Mathf.Sin(lean) * handle - Mathf.Cos(lean) * back;
+
+            if (_styleFrame != Time.frameCount)
+            {
+                _styleFrame = Time.frameCount;
+                float up = palmNormal.y;
+                bool slow = Judge.Track.Count < 4 || !Judge.Track.TryMotion(Judge.Track.Last.T, Judge.FitHalf, out var m) || m.Velocity.magnitude < 2f;
+                if (slow) _forehand = _forehand ? up > 0.35f : up > 0.65f;
+                _style = Mathf.MoveTowards(_style, _forehand ? 1f : 0f, Time.deltaTime * 6f);
+            }
+            Vector3 upBack = Mathf.Cos(roll) * thumbUp - Mathf.Sin(roll) * palmNormal;
+            Vector3 upFore = Mathf.Cos(20f * Mathf.Deg2Rad) * palmNormal + Mathf.Sin(20f * Mathf.Deg2Rad) * thumbUp;
+            Vector3 discUp = Vector3.Slerp(upBack, upFore, _style).normalized;
+            Vector3 centre = Vector3.Lerp(palmNormal * 0.06f + reach * 0.07f, reach * 0.12f + palmNormal * 0.02f, _style);
+            Vector3 fwd = Vector3.ProjectOnPlane(reach, discUp);
+            return new Pose(palm.position + centre, Quaternion.LookRotation(fwd.sqrMagnitude > 1e-4f ? fwd : handle, discUp));
         }
 
         protected override float ReadGrip() => _grip != null ? _grip.ReadValue<float>() : 0f;
