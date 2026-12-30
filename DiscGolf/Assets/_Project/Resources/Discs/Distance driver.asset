@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ad26b37c3b6c63e4785496b737eb286f, type: 3}
+  m_Name: Distance driver
+  m_EditorClassIdentifier: Assembly-CSharp::DiscGolf.Flight.DiscModel
+  Speed: 12
+  Glide: 5
+  Turn: -1
+  Fade: 3
+  Aero:
+    Mass: 0.171
+    Diameter: 0.21100000000000002
+    SpinInertia: 0.0013322909250000003
+    TiltInertia: 0.0006927912810000002
+    Lift0: 0.193
+    LiftSlope: 2.1
+    Drag0: 0.04
+    DragSlope: 1.8
+    Moment0: 0.0028
+    MomentSlope: 0.22
+    MomentCubic: 0
+    TiltDamping: 0.5
+    SpinDamping: 0.0034
+  Sources: 'Published golf-disc value: none.
+
+    Estimated from Frisbee data (Hummel
+    2003) and theory: lift slope, drag slope, tilt inertia, both dampings, size and
+    other spin inertias.
+
+    Tuned to the flight numbers and known distances: Lift
+    0, Drag 0 and the three pitching moment numbers.
+
+    The full account is in
+    Scripts/Flight/DiscAero.cs.'

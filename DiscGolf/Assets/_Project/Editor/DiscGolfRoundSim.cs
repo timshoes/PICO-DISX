@@ -104,8 +104,8 @@ namespace DiscGolf.EditorTools
             if (dist < 9f)
             {
                 spec = bagSpecs[0]; type = ThrowType.Putt;
-                loft = Mathf.Atan2(B.y + 1.05f - from.y, Mathf.Max(dist, 0.3f)) * Mathf.Rad2Deg + Mathf.Clamp(dist * 0.9f, 0f, 9f);
-                speed = Mathf.Lerp(4.2f, 9.5f, dist / 9f) * (1f + 0.05f * N());
+                loft = SkyAim.PuttLoft(from, B + Vector3.up * 1.05f);
+                speed = SkyAim.PuttSpeed(spec, from, B + Vector3.up * 1.05f, loft) * (1f + 0.05f * N());
                 aimErr = 1.2f * N();
             }
             else
@@ -115,7 +115,7 @@ namespace DiscGolf.EditorTools
                 // A steady player: aims at the basket, throws for the distance (up to a strong
                 // amateur's 60 m), a few degrees off line and a little off speed.
                 float want = Mathf.Min(dist, 60f);
-                speed = Mathf.Clamp(6f + want * 0.30f, 8f, 24f) * (1f + 0.07f * N());
+                speed = Mathf.Clamp(8.4f + want * 0.21f, 8f, 24f) * (1f + 0.07f * N());
                 loft = 9f + 3f * N();
                 hyzer = 6f * N();
                 aimErr = 4f * N();
@@ -145,6 +145,7 @@ namespace DiscGolf.EditorTools
                 if (!disc.IsLoose) break;
                 Invoke(disc, "FixedUpdate");
                 Physics.Simulate(Time.fixedDeltaTime);
+                Invoke(disc, "NoticeTouch");
                 // Collision messages are not sent outside play mode, so the disc never hears it
                 // landed: treat a disc that has stopped as at rest.
                 still = body.linearVelocity.magnitude < 0.15f && body.angularVelocity.magnitude < 1f && steps > 20 ? still + 1 : 0;

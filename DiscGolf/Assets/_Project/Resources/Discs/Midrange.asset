@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ad26b37c3b6c63e4785496b737eb286f, type: 3}
+  m_Name: Midrange
+  m_EditorClassIdentifier: Assembly-CSharp::DiscGolf.Flight.DiscModel
+  Speed: 5
+  Glide: 5
+  Turn: -1
+  Fade: 1
+  Aero:
+    Mass: 0.177
+    Diameter: 0.217
+    SpinInertia: 0.0013043888445
+    TiltInertia: 0.00067828219914
+    Lift0: 0.155
+    LiftSlope: 2.3
+    Drag0: 0.062
+    DragSlope: 2
+    Moment0: -0.0069
+    MomentSlope: 0.244
+    MomentCubic: 0.9
+    TiltDamping: 0.5
+    SpinDamping: 0.0034
+  Sources: 'Published golf-disc value: spin inertia (Koch et al. 2024, Discraft Buzzz).
+
+    Estimated
+    from Frisbee data (Hummel 2003) and theory: lift slope, drag slope, tilt inertia,
+    both dampings, size and other spin inertias.
+
+    Tuned to the flight numbers
+    and known distances: Lift 0, Drag 0 and the three pitching moment numbers.
+
+    The
+    full account is in Scripts/Flight/DiscAero.cs.'

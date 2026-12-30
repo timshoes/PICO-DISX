@@ -5,10 +5,9 @@ using UnityEngine;
 namespace DiscGolf.Flight
 {
     /// <summary>
-    /// A light flight model driven by the four flight numbers. Lift and drag follow the usual
-    /// thin-disc coefficients; turn and fade are applied as a roll of the disc around its flight path
-    /// (high-speed turn early, low-speed fade late), which is what the flight numbers describe.
-    /// Sprint 1 keeps it simple; Sprint 2 tunes it against real flight charts.
+    /// A disc in the world. In the air it flies by <see cref="FlightModel"/> (real lift, drag, spin and
+    /// turning moments, with the numbers of its <see cref="DiscModel"/>); on the ground Unity's physics
+    /// slides and rolls it.
     /// </summary>
     [RequireComponent(typeof(Rigidbody))]
     public class DiscFlight : MonoBehaviour
@@ -16,11 +15,7 @@ namespace DiscGolf.Flight
         public static Vector3 Gravity = new Vector3(0f, -9.81f, 0f);
         public static Vector3 Wind = Vector3.zero;
 
-        const float AirDensity = 1.23f;
-        const float Area = 0.0346f;      // 21 cm disc
         const float Radius = 0.105f;
-        const float CL0 = 0.10f, CLa = 1.4f;
-        const float CD0 = 0.08f, CDa = 2.72f, Alpha0 = -4f * Mathf.Deg2Rad;
 
         public DiscSpec Spec;
         [Tooltip("Child that spins for show; the physics body itself never spins.")]
@@ -50,6 +45,9 @@ namespace DiscGolf.Flight
 
         Rigidbody _rb;
         float _spinRps;
+        DiscAero _aero;
+        FlightState _sim;      // the disc in the air, exactly
+        Vector3 _asked;        // the speed last given to the body
         float _restTimer;
 
         void Awake()
@@ -83,10 +81,18 @@ namespace DiscGolf.Flight
             float spinSign = Mathf.Sign(release.SpinRps == 0 ? 1 : release.SpinRps);
             transform.SetPositionAndRotation(release.Position,
                 ThrowMath.OrientationFor(release.Velocity, release.HyzerDegrees, release.NoseDegrees, spinSign));
+            // The body keeps its own pose until the next physics step; without this the first step of
+            // the flight starts from wherever the disc was before (the template, or the hand a moment ago).
+            _rb.position = transform.position;
+            _rb.rotation = transform.rotation;
             _rb.isKinematic = false;
             _rb.interpolation = RigidbodyInterpolation.Interpolate;
             _rb.freezeRotation = true;     // attitude is driven by the flight model while airborne
-            _rb.linearVelocity = release.Velocity;
+            _rb.linearDamping = 0f;        // the flight model has all the drag
+            _aero = DiscModel.For(Spec);
+            _sim = FlightPredict.Launch(_aero, release);
+            _rb.mass = (float)_aero.Mass;
+            _rb.linearVelocity = _asked = release.Velocity;
             _rb.angularVelocity = Vector3.zero;
             _spinRps = release.SpinRps;
             Current = State.Flying;
@@ -127,15 +133,16 @@ namespace DiscGolf.Flight
         {
             if (Current == State.Held || _rb.isKinematic) return;
             float dt = Time.fixedDeltaTime;
-            _rb.AddForce(Gravity * _rb.mass, ForceMode.Force);
-
             if (Current == State.Flying)
             {
                 FlightTime += dt;
-                ApplyAerodynamics(dt);
+                Fly(dt);
             }
-
-            _spinRps = Mathf.MoveTowards(_spinRps, 0f, (Current == State.Flying ? 0.3f : 6f) * dt);
+            else
+            {
+                _rb.AddForce(Gravity * _rb.mass, ForceMode.Force);
+                _spinRps = Mathf.MoveTowards(_spinRps, 0f, 6f * dt);
+            }
 
             if (Current != State.Flying)
             {
@@ -170,55 +177,42 @@ namespace DiscGolf.Flight
                 Visual.Rotate(Vector3.up, _spinRps * 360f * Time.deltaTime, Space.Self); // + = clockwise from above
         }
 
-        void ApplyAerodynamics(float dt)
-        {
-            Vector3 f = Aero(Spec, _rb.linearVelocity, transform.rotation, _spinRps, dt, out var roll);
-            _rb.AddForce(f, ForceMode.Force);
-            if (roll != Quaternion.identity) _rb.MoveRotation(roll * _rb.rotation);
-        }
-
-        public const float Mass = 0.175f;
-
         /// <summary>
-        /// The flight model, shared with <see cref="FlightPredict"/> so the aim line shows what the
-        /// disc will really do: the air force on the disc (N) and the roll it makes this step (turn
-        /// and fade, about the flight path).
+        /// Fly one physics frame with <see cref="FlightModel"/> (1 ms steps), then ask the body to
+        /// travel exactly that far, so Unity still finds everything the disc hits on the way.
         /// </summary>
-        public static Vector3 Aero(DiscSpec spec, Vector3 velocity, Quaternion rotation, float spinRps, float dt, out Quaternion roll)
+        void Fly(float dt)
         {
-            roll = Quaternion.identity;
-            Vector3 air = velocity - Wind;
-            float speed = air.magnitude;
-            if (speed < 0.1f) return Vector3.zero;
-            Vector3 vDir = air / speed;
-            Vector3 n = rotation * Vector3.up;
-            var Spec = spec;
-            float _spinRps = spinRps;
-
-            float alpha = -Mathf.Asin(Mathf.Clamp(Vector3.Dot(vDir, n), -1f, 1f));
-            float glideScale = 0.55f + Spec.Glide * 0.09f;
-            float cl = (CL0 + CLa * alpha) * glideScale;
-            float speedRatingDrag = Mathf.Lerp(1.15f, 0.75f, (Spec.Speed - 1f) / 13f);
-            float cd = (CD0 * speedRatingDrag) + CDa * (alpha - Alpha0) * (alpha - Alpha0);
-            float q = 0.5f * AirDensity * speed * speed * Area;
-
-            Vector3 liftDir = Vector3.ProjectOnPlane(n, vDir);
-            if (liftDir.sqrMagnitude > 1e-6f) liftDir.Normalize();
-
-            // Turn and fade as a roll about the flight path.
-            float designSpeed = 8f + Spec.Speed * 1.6f;          // speed at which the disc flies "straight"
-            float s = speed / designSpeed;
-            float highSpeed = Mathf.Clamp01((s - 0.85f) / 0.4f);  // early, fast part of the flight
-            float lowSpeed = Mathf.Clamp01((0.75f - s) / 0.5f);   // late, slow part of the flight
-            float rollRate = Spec.Turn * 14f * highSpeed + Spec.Fade * 16f * lowSpeed; // deg/s, + = right side up
-            float spinSign = _spinRps >= 0f ? 1f : -1f;
-            if (Mathf.Abs(rollRate) > 0.01f) roll = Quaternion.AngleAxis(rollRate * spinSign * dt, vDir);
-            return liftDir * (q * cl) - vDir * (q * cd);
+            // Anything else that changed the body's speed (chains, a glancing hit) counts too.
+            Vector3 pushed = _rb.linearVelocity - _asked;
+            if (pushed.sqrMagnitude > 1e-6f) _sim.Velocity += FlightPredict.D(pushed);
+            Vector3 from = _rb.position;
+            _sim.Position = FlightPredict.D(from);
+            FlightModel.Advance(ref _sim, _aero, FlightPredict.Air, dt);
+            _asked = (FlightPredict.V(_sim.Position) - from) / dt;
+            _rb.linearVelocity = _asked;
+            _rb.MoveRotation(Quaternion.FromToRotation(_rb.rotation * Vector3.up, FlightPredict.V(_sim.Up)) * _rb.rotation);
+            _spinRps = (float)(_sim.Spin(_aero) / (2.0 * Math.PI));
         }
 
         void OnCollisionEnter(Collision collision)
         {
             RaiseImpact(collision);
+            TouchDown();
+        }
+
+        /// <summary>
+        /// The simulated checks step physics outside play mode, where Unity sends no collision messages:
+        /// they call this after each step, and a sudden change of speed counts as touching something.
+        /// </summary>
+        void NoticeTouch()
+        {
+            if (Current == State.Flying && (_rb.linearVelocity - _asked).sqrMagnitude > 0.01f) TouchDown();
+        }
+
+        /// <summary>First touch: from flying to sliding and rolling.</summary>
+        void TouchDown()
+        {
             if (Current != State.Flying) return;
             Current = State.Rolling;
             _rb.freezeRotation = false;

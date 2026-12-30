@@ -28,6 +28,12 @@ namespace DiscGolf.EditorTools
 
             var oldMode = Physics.simulationMode;
             Physics.simulationMode = SimulationMode.Script;
+            // Ground at the foot of the basket: the course is not generated here, and without it a missed
+            // putt falls 40 m to the safety floor.
+            var floor = new GameObject("Test Ground").AddComponent<BoxCollider>();
+            floor.size = new Vector3(400f, 1f, 400f);
+            floor.transform.position = basket.transform.position - Vector3.up * 0.5f;
+            Physics.SyncTransforms();
             int caughtTotal = 0;
             var sb = new StringBuilder("[DISX] Putt sweep (putter, Caddie putt loft, released at 1.25 m)\n");
             foreach (float dist in new[] { 1f, 2f, 3f, 6f, 9f })
@@ -41,6 +47,15 @@ namespace DiscGolf.EditorTools
                 }
                 sb.AppendLine();
             }
+            // What a quick press in Caddie mode throws: these should all go in.
+            sb.Append("  quick press:");
+            foreach (float dist in new[] { 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f })
+            {
+                Vector3 b = basket.transform.position, at = b + new Vector3(0f, 1.25f, -dist), chains = b + Vector3.up * 1.05f;
+                float loft = SkyAim.PuttLoft(at, chains), v = SkyAim.PuttSpeed(DiscSpec.StarterBag()[0], at, chains, loft);
+                sb.Append($" {dist:0}m {v:0.0}={Throw(basket, bag, dist, v, out _, loft)}");
+            }
+            sb.AppendLine();
             // A drive straight through the chains should blow through.
             string drive = Throw(basket, bag, 4f, 22f, out bool driveCaught, loft: 3f);
             sb.AppendLine($"  22 m/s smash from 4 m: {drive} (expect not IN)");
@@ -52,6 +67,7 @@ namespace DiscGolf.EditorTools
                 var r = Fly(bag, 20f, hyzer, out Vector3 up0);
                 sb.AppendLine($"  RHBH midrange 20 m/s hyzer {hyzer:+0;-0}: disc up.x at release {up0.x:+0.00;-0.00} (neg = left side low), lands x {r.x:+0.0;-0.0} z {r.z:0.0}");
             }
+            Object.DestroyImmediate(floor.gameObject);
             Physics.simulationMode = oldMode;
             Debug.Log(sb.ToString());
         }
@@ -85,6 +101,7 @@ namespace DiscGolf.EditorTools
                 if (!disc.IsLoose) break;
                 Invoke(disc, "FixedUpdate");
                 Physics.Simulate(Time.fixedDeltaTime);
+                Invoke(disc, "NoticeTouch");
             }
             caught = disc.InBasket;
             Vector3 p = disc.transform.position;
@@ -112,6 +129,7 @@ namespace DiscGolf.EditorTools
             {
                 Invoke(disc, "FixedUpdate");
                 Physics.Simulate(Time.fixedDeltaTime);
+                Invoke(disc, "NoticeTouch");
             }
             Vector3 p = disc.transform.position;
             Object.DestroyImmediate(go);

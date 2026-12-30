@@ -42,10 +42,14 @@ namespace DiscGolf.Throwing
             return rightHanded ? s : -s;
         }
 
-        /// <summary>Spin rate that a real throw of this speed would roughly have.</summary>
+        /// <summary>
+        /// Spin rate that a real throw of this speed would roughly have: about 40 rpm for every m/s.
+        /// Players measured by Koch et al. 2024 (AIP Advances 14, 105125): 740 to 800 rpm at 20 m/s,
+        /// 1090 to 1150 at 25 to 26 m/s.
+        /// </summary>
         public static float SpinRps(float speed, ThrowType type, bool rightHanded)
         {
-            float rps = type == ThrowType.Putt ? 4f + speed * 0.5f : speed * 0.6f;
+            float rps = type == ThrowType.Putt ? 4f + speed * 0.5f : speed * 0.67f;
             return Mathf.Clamp(rps, 2f, 22f) * SpinSign(type, rightHanded);
         }
 

@@ -90,8 +90,9 @@ wildlife comes in Phase 5. The hole 6 slot canyon is the bar everything else mus
 - Batch methods: `DiscGolf.EditorTools.DiscGolfSetup.BuildThrowLabScene`, `.BuildPico`, `.BuildQuest`;
   `DiscGolf.EditorTools.DiscGolfSnapshot.Shots` (env `DISX_TIER`, `DISX_SEEDS`, `DISX_HOLES`; output
   `Builds/Snapshots/<tier>/seed<N>/`); `DiscGolf.EditorTools.DiscGolfRoundSim.Rounds` (env
-  `DISX_SEEDS`, `DISX_TRACE`); `DiscGolf.EditorTools.DiscGolfSelfTest.PuttSweep` (expect "caught 63
-  putts"); `DiscGolf.EditorTools.DiscGolfSwingTest.SwingSweep`.
+  `DISX_SEEDS`, `DISX_TRACE`); `DiscGolf.EditorTools.DiscGolfSelfTest.PuttSweep` (expect every "quick press" putt
+  IN and about 71 putts caught); `DiscGolf.EditorTools.DiscGolfFlightTest.Run` (flight physics, all PASS;
+  `tools/flightlab/make.sh` builds the keyboard practice field for a PC); `DiscGolf.EditorTools.DiscGolfSwingTest.SwingSweep`.
 - Development builds show CPU/GPU frame time, draw calls, triangles, memory and world build time at
   the top of the diagnostics panel and log them every 10 s as `[DISX] Perf:`.
 - The C: drive is nearly full: keep installs and caches on D:. Ask Tim before each install.

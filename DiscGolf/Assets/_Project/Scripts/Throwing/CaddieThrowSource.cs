@@ -331,9 +331,7 @@ namespace DiscGolf.Throwing
                 // Putts are thrown at the chains, not lofted: chain height plus a small arc that
                 // grows with distance, along where you point.
                 Vector3 flat = Vector3.ProjectOnPlane(_aimDir, Vector3.up);
-                float dist = BasketDistance(from);
-                float chainsY = BasketT.position.y + 1.05f;
-                float loft = Mathf.Atan2(chainsY - from.y, Mathf.Max(dist, 0.3f)) * Mathf.Rad2Deg + Mathf.Clamp(dist * 0.9f, 0f, LoftDegrees);
+                float loft = SkyAim.PuttLoft(from, BasketT.position + Vector3.up * 1.05f, LoftDegrees);
                 // Pointing well up or down still changes the height a little.
                 loft += Mathf.Clamp(SkyAim.Pitch(_aimDir) - loft, -8f, 8f) * 0.25f;
                 dir = Lofted(flat, loft);
@@ -342,6 +340,7 @@ namespace DiscGolf.Throwing
                 dir = Lofted(Vector3.ProjectOnPlane(_lockedAim - from, Vector3.up), LoftDegrees);
             else
                 dir = SkyAim.LaunchDirection(_aimDir, spec, from, speed, hyzer, -1f, spin);
+            if (!putt && _tapYaw != 0f) dir = Quaternion.AngleAxis(_tapYaw, Vector3.up) * dir;
             Vector3 v = dir * speed;
             return new ThrowRelease
             {
@@ -357,13 +356,21 @@ namespace DiscGolf.Throwing
             return Quaternion.AngleAxis(-loft, Vector3.Cross(Vector3.up, flat)) * flat;
         }
 
+        /// <summary>How far to the side a quick press is turned, degrees, so the disc's own curve brings it back to the line.</summary>
+        float _tapYaw;
+
         /// <summary>Power for a quick press: what the ground spot, or else the basket, needs (flown ahead).</summary>
         float TapPower()
         {
+            _tapYaw = 0f;
             Vector3 from = ReleasePoint;
             float dist = _groundAim ? Vector3.ProjectOnPlane(_lockedAim - from, Vector3.up).magnitude : BasketDistance(from);
             if (IsPutt(from))
-                return Mathf.Clamp01((Mathf.Lerp(4.2f, 9.5f, dist / 9f) - 3f) / 12f);
+            {
+                Vector3 chains = BasketT.position + Vector3.up * 1.05f;
+                float loft = SkyAim.Pitch(MakeRelease(0.5f, 0f).Velocity);
+                return Mathf.Clamp01((SkyAim.PuttSpeed(Spec, from, chains, loft, RightHanded) - 3f) / 12f);
+            }
             var spec = Spec;
             if (spec == null) return 0.5f;
             float groundY = from.y - 1.45f;
@@ -374,12 +381,17 @@ namespace DiscGolf.Throwing
                 float carry = SkyAim.Carry(spec, MakeRelease(mid, 0f), groundY);
                 if (carry < dist) lo = mid; else hi = mid;
             }
-            return (lo + hi) * 0.5f;
+            float power = (lo + hi) * 0.5f;
+            var r = MakeRelease(power, 0f);
+            Vector3 land = SkyAim.Landing(spec, r, groundY) - from;
+            _tapYaw = Mathf.Clamp(-Vector3.SignedAngle(Vector3.ProjectOnPlane(r.Velocity, Vector3.up), Vector3.ProjectOnPlane(land, Vector3.up), Vector3.up), -20f, 20f);
+            return power;
         }
 
         void Throw()
         {
             var release = MakeRelease(Power, Curve);
+            _tapYaw = 0f;
             var disc = Hub.Bag != null ? Hub.Bag.SpawnSelected(release.Position, Quaternion.identity) : null;
             Hub.ReturnLieDiscToBag();
             if (disc == null) return;

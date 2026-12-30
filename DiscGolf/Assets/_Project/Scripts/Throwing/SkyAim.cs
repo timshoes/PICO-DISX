@@ -41,11 +41,15 @@ namespace DiscGolf.Throwing
             // Ballistic first guess: the top of a parabola launched at theta sits at atan(tan(theta) / 2).
             float theta = Mathf.Clamp(Mathf.Atan(2f * Mathf.Tan(target * Mathf.Deg2Rad)) * Mathf.Rad2Deg, lo, hi);
             if (spec == null || speed < 1f) return Dir(flat, theta);
-            for (int i = 0; i < 9; i++)
+            // Trial flights, each guess on the straight line between the closest low and high ones.
+            float gotLo = lo * 0.5f, gotHi = hi * 0.6f;
+            for (int i = 0; i < 6; i++)
             {
                 float got = ApexPitch(spec, from, Dir(flat, theta) * speed, hyzer, nose, spinRps);
-                if (got < target) lo = theta; else hi = theta;
-                theta = (lo + hi) * 0.5f;
+                if (Mathf.Abs(got - target) < 0.15f) break;
+                if (got < target) { lo = theta; gotLo = got; } else { hi = theta; gotHi = got; }
+                float t = gotHi - gotLo > 1e-3f ? (target - gotLo) / (gotHi - gotLo) : 0.5f;
+                theta = Mathf.Lerp(lo, hi, Mathf.Clamp(t, 0.1f, 0.9f));
             }
             return Dir(flat, theta);
         }
@@ -63,8 +67,8 @@ namespace DiscGolf.Throwing
             return Mathf.Atan2(d.y, run) * Mathf.Rad2Deg;
         }
 
-        /// <summary>How far (flat, m) a throw lands, flying it ahead to <paramref name="groundY"/> with no obstacles.</summary>
-        public static float Carry(DiscSpec spec, ThrowRelease r, float groundY)
+        /// <summary>Where a throw comes down, flying it ahead to <paramref name="groundY"/> with no obstacles.</summary>
+        public static Vector3 Landing(DiscSpec spec, ThrowRelease r, float groundY)
         {
             FlightPredict.ToApex(spec, r, s_Scratch, 8f, false);
             Vector3 last = r.Position;
@@ -73,7 +77,44 @@ namespace DiscGolf.Throwing
                 if (p.y < groundY) break;
                 last = p;
             }
-            return Vector3.ProjectOnPlane(last - r.Position, Vector3.up).magnitude;
+            return last;
+        }
+
+        /// <summary>How far (flat, m) a throw lands, flying it ahead to <paramref name="groundY"/> with no obstacles.</summary>
+        public static float Carry(DiscSpec spec, ThrowRelease r, float groundY) =>
+            Vector3.ProjectOnPlane(Landing(spec, r, groundY) - r.Position, Vector3.up).magnitude;
+
+        /// <summary>How far up a putt is thrown, degrees: at the chains, plus a small arc that grows with distance.</summary>
+        public static float PuttLoft(Vector3 from, Vector3 chains, float most = 9f)
+        {
+            float dist = Vector3.ProjectOnPlane(chains - from, Vector3.up).magnitude;
+            return Mathf.Atan2(chains.y - from.y, Mathf.Max(dist, 0.3f)) * Mathf.Rad2Deg + Mathf.Clamp(dist * 0.9f, 0f, most);
+        }
+
+        /// <summary>
+        /// The speed (m/s) that brings a putt of this loft into the middle of the chains, found by
+        /// flying it ahead. Between 4 and 14: slower falls short of anything, faster blows through.
+        /// </summary>
+        public static float PuttSpeed(DiscSpec spec, Vector3 from, Vector3 chains, float loft, bool rightHanded = true)
+        {
+            Vector3 flat = Vector3.ProjectOnPlane(chains - from, Vector3.up);
+            float dist = flat.magnitude;
+            if (dist < 0.3f) return 4f;
+            Vector3 dir = Dir(flat / dist, loft);
+            // From close up let it drop a little on the way: a soft toss into the lower chains, not a slam.
+            float drop = Mathf.Lerp(0.28f, 0.05f, dist / 6f);
+            float lo = 4f, hi = 14f;
+            for (int i = 0; i < 8; i++)
+            {
+                float mid = (lo + hi) * 0.5f;
+                var r = new ThrowRelease { Position = from, Velocity = dir * mid, RawVelocity = dir * mid, NoseDegrees = -1f, SpinRps = ThrowMath.SpinRps(mid, ThrowType.Putt, rightHanded) };
+                FlightPredict.ToApex(spec, r, s_Scratch, 3f, false);
+                bool low = true;
+                foreach (var p in s_Scratch)
+                    if (Vector3.ProjectOnPlane(p - from, Vector3.up).magnitude >= dist) { low = p.y < chains.y - drop; break; }
+                if (low) lo = mid; else hi = mid;
+            }
+            return hi;
         }
     }
 }
