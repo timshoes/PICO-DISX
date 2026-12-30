@@ -43,7 +43,6 @@ namespace DiscGolf.Throwing
 
         readonly HandTrack _track = new HandTrack();
         double _grabTime;
-        float _held;                        // how firmly the grip has been closed
         float _rearmost;
         bool _hasRear;
 
@@ -82,14 +81,12 @@ namespace DiscGolf.Throwing
         {
             _track.Clear();
             _grabTime = now;
-            _held = 0f;
             _hasRear = false;
         }
 
         public void Add(HandTrack.Sample s, Vector3 bodyForward)
         {
             _track.Add(s);
-            _held = Mathf.Max(_held, s.Grip);
             float along = Vector3.Dot(s.P, Flat(bodyForward).normalized);
             if (!_hasRear || along < _rearmost) { _rearmost = along; _hasRear = true; }
         }
@@ -120,12 +117,15 @@ namespace DiscGolf.Throwing
 
         Decision LetGo(double now)
         {
+            if (_track.Count < 4 && _track.Count > 0 && now - _track.Last.T <= StaleAfter)
+                return new Decision { Kind = Kind.LetGo, Time = now, Opened = now, Noticed = now, DiscUp = Vector3.up, Problem = "Grip again to take the disc." };
             if (_track.Count < 4 || now - _track.Last.T > StaleAfter)
                 return new Decision { Kind = Kind.LetGo, Time = now, Opened = now, Noticed = now, DiscUp = Vector3.up, Problem = "Lost sight of your hand. The disc is still with you." };
 
             // Where the grip began its final fall.
             int open = _track.Count - 1;
-            while (open > 0 && _track[open].Grip < _held * 0.9f && now - _track[open].T < 0.15) open--;
+            while (open > 0 && now - _track[open].T < 0.15 &&
+                   (_track[open - 1].Grip > _track[open].Grip + 0.01f || (open > 1 && _track[open - 2].Grip > _track[open].Grip + 0.02f))) open--;
             double opened = _track[open].T;
 
             // The fastest point of the same swing: walk back from there while the hand keeps heading

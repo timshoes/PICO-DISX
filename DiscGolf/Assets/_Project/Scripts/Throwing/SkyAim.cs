@@ -68,6 +68,20 @@ namespace DiscGolf.Throwing
         }
 
         /// <summary>
+        /// One step toward the launch angle of <see cref="LaunchDirection"/>, for a line redrawn many
+        /// times: a single trial flight each time, carrying on from the last angle.
+        /// </summary>
+        public static Vector3 Refine(ref float theta, Vector3 aimDir, DiscSpec spec, Vector3 from, float speed, float spinRps)
+        {
+            Vector3 flat = Vector3.ProjectOnPlane(aimDir, Vector3.up);
+            flat = flat.sqrMagnitude < 1e-6f ? Vector3.forward : flat.normalized;
+            float target = Mathf.Clamp(Pitch(aimDir), MinApexPitch, MaxApexPitch);
+            float got = ApexPitch(spec, from, Dir(flat, theta) * speed, 0f, 0f, spinRps);
+            theta = Mathf.Clamp(theta + Mathf.Clamp(target - got, -12f, 12f), MinLaunch, MaxLaunch);
+            return Dir(flat, theta);
+        }
+
+        /// <summary>
         /// Keep the first part of a path, by length (Tim: the aim line shows half of the arc, so the
         /// player looks toward the target but judges the rest).
         /// </summary>

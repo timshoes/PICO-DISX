@@ -86,7 +86,7 @@ namespace DiscGolf.Throwing
             if (Math.Abs(h) < 1e-5) return true;
             Vector3 v = (_s[b].P - _s[c].P) / (float)h;
             Vector3 at = _s[b].P + v * (float)(_s[i].T - _s[b].T);
-            return Vector3.Distance(at, _s[i].P) < 0.05f + 0.35f * Vector3.Distance(_s[b].P, _s[c].P);
+            return Vector3.Distance(at, _s[i].P) < 0.04f + 0.3f * Vector3.Distance(_s[b].P, _s[c].P);
         }
 
         /// <summary>
@@ -96,62 +96,89 @@ namespace DiscGolf.Throwing
         public bool TryMotion(double at, float half, out Motion m)
         {
             m = default;
-            int first = -1, last = -1, n = 0;
-            // Sums for position = a + b x + c x², x = (t - at) / half, weighted toward the moment.
-            double s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
-            Vector3 p0 = Vector3.zero, p1 = Vector3.zero, p2 = Vector3.zero;
+            int near = IndexAt(at);
+            if (_s.Count < 3) return false;
+            // At a low frame rate the same time holds too few samples: reach at least two each way.
+            double gap = 0; int gaps = 0;
+            for (int i = Math.Max(1, near - 2); i <= Math.Min(_s.Count - 1, near + 2); i++)
+            {
+                double g = _s[i].T - _s[i - 1].T;
+                if (g < 0.06) { gap += g; gaps++; }
+            }
+            if (gaps > 0) half = Mathf.Max(half, (float)(gap / gaps) * 2.2f);
             // Near the end of the record there are fewer samples after the moment: reach further back.
-            double end = _s.Count > 0 ? Last.T : at;
-            double back = half + Math.Max(0.0, half - (end - at)) * 0.6;
-            double start = _s.Count > 0 ? _s[0].T : at;
-            double ahead = half + Math.Max(0.0, half - (at - start)) * 0.6;
+            double back = half + Math.Max(0.0, half - (Last.T - at)) * 0.6;
+            double ahead = half + Math.Max(0.0, half - (at - _s[0].T)) * 0.6;
+
+            // position = c0 + c1 x + c2 x² + c3 x³, x = (t - at) / half. The cubic follows how sharply a
+            // fast swing speeds up and slows down; without it, the speed at the peak reads low.
+            int first = -1, last = -1, n = 0, before = 0, after = 0;
+            Array.Clear(s_Pow, 0, s_Pow.Length);
+            for (int k = 0; k < 4; k++) s_Rhs[k] = Vector3.zero;
             Vector3 origin = Vector3.zero;
             for (int i = 0; i < _s.Count; i++)
             {
                 double dt = _s[i].T - at;
                 if (dt < -back - 1e-6 || dt > ahead + 1e-6 || Glitch(i)) continue;
                 if (n == 0) origin = _s[i].P;
-                double x = dt / half, w = 1.0 / (1.0 + x * x);
+                double x = dt / half, w = 1.0 / (1.0 + x * x), q = w;
                 Vector3 p = _s[i].P - origin;
-                s0 += w; s1 += w * x; s2 += w * x * x; s3 += w * x * x * x; s4 += w * x * x * x * x;
-                p0 += p * (float)w; p1 += p * (float)(w * x); p2 += p * (float)(w * x * x);
+                for (int k = 0; k < 7; k++) { s_Pow[k] += q; if (k < 4) s_Rhs[k] += p * (float)q; q *= x; }
                 if (first < 0) first = i;
-                last = i;
-                n++;
+                last = i; n++;
+                if (dt < -1e-4) before++; else if (dt > 1e-4) after++;
             }
             if (n < 3 || last == first) return false;
-            Vector3 a, b, c = Vector3.zero;
-            double det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s2 * s3) + s2 * (s1 * s3 - s2 * s2);
-            if (n >= 4 && Math.Abs(det) > 1e-9)
-            {
-                double i00 = s2 * s4 - s3 * s3, i01 = s2 * s3 - s1 * s4, i02 = s1 * s3 - s2 * s2;
-                double i11 = s0 * s4 - s2 * s2, i12 = s1 * s2 - s0 * s3, i22 = s0 * s2 - s1 * s1;
-                a = (p0 * (float)i00 + p1 * (float)i01 + p2 * (float)i02) / (float)det;
-                b = (p0 * (float)i01 + p1 * (float)i11 + p2 * (float)i12) / (float)det;
-                c = (p0 * (float)i02 + p1 * (float)i12 + p2 * (float)i22) / (float)det;
-            }
-            else
-            {
-                double d2 = s0 * s2 - s1 * s1;
-                if (Math.Abs(d2) < 1e-9) return false;
-                a = (p0 * (float)s2 - p1 * (float)s1) / (float)d2;
-                b = (p1 * (float)s0 - p0 * (float)s1) / (float)d2;
-            }
-            m.Velocity = b / half;
+            int terms = n >= 5 && before >= 2 && after >= 2 ? 4 : n >= 4 ? 3 : 2;
+            if (!Solve(terms) && !(terms > 2 && Solve(terms = 2))) return false;
+
+            m.Velocity = s_Out[1] / half;
             float err = 0f;
             for (int i = first; i <= last; i++)
             {
                 if (Glitch(i)) continue;
                 float x = (float)((_s[i].T - at) / half);
-                err += (_s[i].P - origin - (a + b * x + c * (x * x))).sqrMagnitude;
+                Vector3 fit = s_Out[0] + x * (s_Out[1] + x * (s_Out[2] + x * s_Out[3]));
+                err += (_s[i].P - origin - fit).sqrMagnitude;
             }
             m.Error = Mathf.Sqrt(err / n);
             m.Used = n;
-            Quaternion q = _s[last].R * Quaternion.Inverse(_s[first].R);
-            if (q.w < 0f) q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
-            q.ToAngleAxis(out float deg, out Vector3 axis);
+            Quaternion turn = _s[last].R * Quaternion.Inverse(_s[first].R);
+            if (turn.w < 0f) turn = new Quaternion(-turn.x, -turn.y, -turn.z, -turn.w);
+            turn.ToAngleAxis(out float deg, out Vector3 axis);
             if (!float.IsNaN(axis.x) && !float.IsInfinity(axis.x) && deg > 0.01f)
                 m.Turn = axis.normalized * (deg * Mathf.Deg2Rad / (float)(_s[last].T - _s[first].T));
+            return true;
+        }
+
+        // Scratch space for the fit (main thread only), so no memory is allocated per frame.
+        static readonly double[] s_Pow = new double[7];
+        static readonly double[,] s_M = new double[4, 4];
+        static readonly Vector3[] s_Rhs = new Vector3[4], s_R = new Vector3[4], s_Out = new Vector3[4];
+
+        /// <summary>Solve the normal equations for the first <paramref name="n"/> terms (Gauss, with pivoting).</summary>
+        static bool Solve(int n)
+        {
+            for (int r = 0; r < n; r++) { for (int c = 0; c < n; c++) s_M[r, c] = s_Pow[r + c]; s_R[r] = s_Rhs[r]; }
+            for (int k = 0; k < n; k++)
+            {
+                int best = k;
+                for (int r = k + 1; r < n; r++) if (Math.Abs(s_M[r, k]) > Math.Abs(s_M[best, k])) best = r;
+                if (Math.Abs(s_M[best, k]) < 1e-7) return false;
+                if (best != k)
+                {
+                    for (int c = 0; c < n; c++) (s_M[k, c], s_M[best, c]) = (s_M[best, c], s_M[k, c]);
+                    (s_R[k], s_R[best]) = (s_R[best], s_R[k]);
+                }
+                for (int r = 0; r < n; r++)
+                {
+                    if (r == k) continue;
+                    double f = s_M[r, k] / s_M[k, k];
+                    for (int c = k; c < n; c++) s_M[r, c] -= f * s_M[k, c];
+                    s_R[r] -= s_R[k] * (float)f;
+                }
+            }
+            for (int k = 0; k < 4; k++) s_Out[k] = k < n ? s_R[k] / (float)s_M[k, k] : Vector3.zero;
             return true;
         }
 

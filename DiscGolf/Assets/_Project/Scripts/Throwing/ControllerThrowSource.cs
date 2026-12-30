@@ -88,7 +88,15 @@ namespace DiscGolf.Throwing
             palm = default;
             palmNormal = Vector3.down;
             if (!ControllerTracked || Rig == null) return false;
-            palm = Rig.ToWorld(new Pose(_position.ReadValue<Vector3>(), _rotation.ReadValue<Quaternion>()));
+            Vector3 at = _position.ReadValue<Vector3>();
+            // Out of the cameras' sight the headset carries on for a moment from the controller's own
+            // motion sensors, and is still right: believe it briefly, as long as the position moves.
+            bool seen = _tracked.controls.Count == 0 || _tracked.ReadValue<float>() > 0.5f;
+            _unseen = seen ? 0f : _unseen + Time.deltaTime;
+            bool frozen = !seen && (at - _lastAt).sqrMagnitude < 1e-10f;
+            _lastAt = at;
+            if (_unseen > UnseenSeconds || frozen) return false;
+            palm = Rig.ToWorld(new Pose(at, _rotation.ReadValue<Quaternion>()));
             // A right hand holding a controller has its palm facing left (toward the body centre).
             palmNormal = palm.rotation * (RightHanded ? Vector3.left : Vector3.right);
             return true;
@@ -100,6 +108,11 @@ namespace DiscGolf.Throwing
         [Tooltip("A relaxed hand rolls its palm slightly down; the disc is level at this roll (degrees). ESTIMATED.")]
         public float RelaxedRoll = 10f;
 
+        [Tooltip("How long the controller's position is believed after the cameras lose it (s).")]
+        public float UnseenSeconds = 0.12f;
+
+        float _unseen;
+        Vector3 _lastAt;
         bool _forehand;
         float _style;            // 0 = backhand grip, 1 = forehand grip (blends when it changes)
         int _styleFrame = -1;

@@ -43,6 +43,13 @@ namespace DiscGolf.Course
         static readonly List<XRHandSubsystem> s_Subsystems = new List<XRHandSubsystem>();
         static Font s_Font;
 
+        static string PowerText()
+        {
+            var hub = DiscGolf.Throwing.ThrowInput.Instance;
+            float p = hub != null ? hub.PowerCalibration : 1f;
+            return p < 1.05f ? "Power: real" : $"Power: x{p:0.0}";
+        }
+
         static string CamText() => DiscCam.Mode == DiscCam.CamMode.Follow ? "Cam: ride" : "Cam: stay";
 
         void Start()
@@ -99,6 +106,16 @@ namespace DiscGolf.Course
                     DiscCam.Mode = DiscCam.Mode == DiscCam.CamMode.Follow ? DiscCam.CamMode.Stay : DiscCam.CamMode.Follow;
                     if (camLabel != null) camLabel.text = CamText();
                     Debug.Log($"[DISX] Card: disc cam {DiscCam.Mode}");
+                });
+                // Optional calibration, off by default: for rooms too small for a full swing.
+                TextMesh powerLabel = null;
+                powerLabel = Menu.AddButton(_panel, PowerText(), new Vector3(bx0 + 0.022f, H * 0.5f + 0.024f, -0.008f), new Vector3(0.1f, 0.034f, 0.02f), () =>
+                {
+                    var hub = DiscGolf.Throwing.ThrowInput.Instance;
+                    if (hub == null) return;
+                    hub.PowerCalibration = hub.PowerCalibration < 1.25f ? 1.5f : hub.PowerCalibration < 1.75f ? 2f : 1f;
+                    if (powerLabel != null) powerLabel.text = PowerText();
+                    Debug.Log($"[DISX] Card: throw power x{hub.PowerCalibration:0.0}");
                 });
             }
 

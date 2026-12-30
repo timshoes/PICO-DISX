@@ -94,7 +94,7 @@ namespace DiscGolf.Throwing
         protected virtual void Update()
         {
             if (!IsActiveSource) return;
-            double now = Time.timeAsDouble;
+            double now = _now = SampleTime();
             Judge.SelfRelease = Hub.SelfRelease;
             Vector3 bodyFwd = Rig != null ? Rig.BodyForward : Vector3.forward;
 
@@ -120,6 +120,8 @@ namespace DiscGolf.Throwing
             {
                 // Out of sight: the disc waits in the hand until it is seen again, or is let go.
                 if (Held == null) return;
+                _goneFor = IsAvailable ? 0f : _goneFor + Time.deltaTime;
+                if (_goneFor > 2.5f) { _goneFor = 0f; _gripLatched = false; DropHeld("nothing in the hand any more"); return; }
                 var lost = Judge.Step(now, false, !_gripLatched, bodyFwd);
                 if (lost.Kind != ReleaseJudge.Kind.None) Release(lost);
                 return;
@@ -157,6 +159,27 @@ namespace DiscGolf.Throwing
             DrawPreview(hold.position);
             var d = Judge.Step(now, true, !_gripLatched, bodyFwd);
             if (d.Kind != ReleaseJudge.Kind.None) Release(d);
+        }
+
+        double _now;
+        float _goneFor;
+        static readonly System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem> s_Displays = new System.Collections.Generic.List<UnityEngine.XR.XRDisplaySubsystem>();
+
+        /// <summary>
+        /// The time this frame's hand position belongs to. The headset gives positions for the moments
+        /// its screen refreshes, which are evenly spaced; the game's own clock jitters by a few
+        /// milliseconds, which would read as speed. So step in whole refreshes and follow the clock slowly.
+        /// </summary>
+        double SampleTime()
+        {
+            double clock = Time.timeAsDouble;
+            float hz = 0f;
+            SubsystemManager.GetSubsystems(s_Displays);
+            foreach (var d in s_Displays) if (d.running && d.TryGetDisplayRefreshRate(out var r) && r > 30f) { hz = r; break; }
+            if (hz <= 0f || _now <= 0.0) return clock;
+            double period = 1.0 / hz, t = _now + System.Math.Max(1.0, System.Math.Round((clock - _now) / period)) * period;
+            double drift = clock - t;
+            return System.Math.Abs(drift) > period * 1.5 ? System.Math.Max(clock, _now + 1e-4) : t + drift * 0.02;
         }
 
         /// <summary>Is a point inside the headset cameras' comfortable tracking view?</summary>
@@ -254,10 +277,11 @@ namespace DiscGolf.Throwing
 
             // Throws that should not count: the disc stays with the player, waiting at the hand.
             string problem = d.Problem;
-            if (string.IsNullOrEmpty(problem))
+            if (Hub.ThrowsLocked) problem = "Wait a moment: " + Hub.LockReason + ".";
+            else if (string.IsNullOrEmpty(problem))
             {
                 if (speed < Hub.MinThrowSpeed) problem = "Grip again to take the disc.";
-                else if (flat.magnitude > 2f && Vector3.Angle(flat, bodyFwd) > 115f)
+                else if (flat.magnitude > 2f && Vector3.Angle(flat, bodyFwd) > 115f && !TowardBasket(flat))
                     problem = "You let go behind you, so it doesn't count.\nLet go as your hand passes your body.";
             }
             if (!string.IsNullOrEmpty(problem))
@@ -272,7 +296,7 @@ namespace DiscGolf.Throwing
             Held = null;
 
             bool forehand = IsForehand(d);
-            var type = speed < ThrowMath.PuttMaxSpeed ? ThrowType.Putt : forehand ? ThrowType.Forehand : ThrowType.Backhand;
+            var type = IsPutt(disc, speed) ? ThrowType.Putt : forehand ? ThrowType.Forehand : ThrowType.Backhand;
             float sense = ThrowMath.SpinSign(forehand ? ThrowType.Forehand : ThrowType.Backhand, RightHanded);
             float wrist = Vector3.Dot(d.Turn, d.DiscUp) / (2f * Mathf.PI) * sense;
             float spin = ThrowMath.SpinFromSwing(speed, wrist) * sense;
@@ -300,12 +324,20 @@ namespace DiscGolf.Throwing
                 LateBy = d.LateBy,
                 WristRps = wrist,
             };
-            if (type != ThrowType.Putt) _lastSpeed = speed * Hub.PowerCalibration;
+            if (type != ThrowType.Putt) _lastSpeed = speed;
             Debug.Log($"[DISX] {Mode}: release ({d.Reason}) at {speed:0.0} m/s, fingers opened {d.LateBy * 1000f:0} ms after, noticed {(d.Noticed - d.Opened) * 1000.0:0} ms later, wrist {wrist:0.0} rps, fit {d.FitError * 1000f:0.0} mm");
             ThrowRecorder.Save(Judge.Track, d, release, disc, Mode, RightHanded, bodyFwd, "");
             if (Mode == ThrowInputMode.Controller) ThrowHaptics.Pulse(RightHanded, 0.3f + 0.35f * Mathf.Clamp01(speed / 15f), 0.06f);
             Hub.Submit(release, disc);
         }
+
+        /// <summary>Roughly toward the basket, so a glance away mid-swing doesn't spoil a good throw.</summary>
+        bool TowardBasket(Vector3 flat) =>
+            Hub.Basket != null && Vector3.Angle(flat, Vector3.ProjectOnPlane(Hub.Basket.position - _lastGrabPoint, Vector3.up)) < 90f;
+
+        bool IsPutt(DiscFlight disc, float speed) =>
+            speed < ThrowMath.PuttMaxSpeed || (disc.Spec != null && disc.Spec.Speed <= 3f && Hub.Basket != null &&
+            Vector3.ProjectOnPlane(Hub.Basket.position - _lastGrabPoint, Vector3.up).magnitude < 12f);
 
         [Header("Aim line (a guide only: it never steers the disc)")]
         [Tooltip("Speed the aim line assumes before the first swing (m/s); it then follows your last throw.")]
@@ -316,11 +348,11 @@ namespace DiscGolf.Throwing
         float _lastSpeed = -1f;
         LineRenderer _preview;
         readonly System.Collections.Generic.List<Vector3> _previewPath = new System.Collections.Generic.List<Vector3>(256);
-        float _nextPreview;
+        float _nextPreview, _previewPitch = 10f;
 
         void BeginHold()
         {
-            Judge.Begin(Time.timeAsDouble);
+            Judge.Begin(_now);
             if (Mode == ThrowInputMode.Controller) ThrowHaptics.Pulse(RightHanded, 0.2f, 0.03f);
         }
 
@@ -329,7 +361,7 @@ namespace DiscGolf.Throwing
         {
             if (Rig == null || Rig.Head == null || Held == null || Held.Spec == null) { HidePreview(); return; }
             // Out of the way during the swing itself.
-            if (Judge.Track.Count > 3 && Judge.Track.TryMotion(Time.timeAsDouble, Judge.FitHalf, out var m) && m.Velocity.magnitude > 2.5f) { HidePreview(); return; }
+            if (Judge.Track.Count > 3 && Judge.Track.TryMotion(Judge.Track.Last.T, Judge.FitHalf, out var m) && m.Velocity.magnitude > 2.5f) { HidePreview(); return; }
             if (_preview == null)
             {
                 _preview = new GameObject("Aim Line").AddComponent<LineRenderer>();
@@ -342,9 +374,9 @@ namespace DiscGolf.Throwing
             if (Time.time < _nextPreview) return;
             _nextPreview = Time.time + 0.1f;
             _preview.enabled = SkyAim.LineMaterial != null;
-            float speed = _lastSpeed > 0f ? _lastSpeed : FirstPreviewSpeed;
+            float speed = (_lastSpeed > 0f ? _lastSpeed : FirstPreviewSpeed) * Hub.PowerCalibration;
             float spin = ThrowMath.SpinRps(speed, ThrowType.Backhand, RightHanded);
-            Vector3 dir = SkyAim.LaunchDirection(Rig.Head.transform.forward, Held.Spec, from, speed, 0f, 0f, spin);
+            Vector3 dir = SkyAim.Refine(ref _previewPitch, Rig.Head.transform.forward, Held.Spec, from, speed, spin);
             var r = new ThrowRelease { Position = from, Velocity = dir * speed, RawVelocity = dir * speed, SpinRps = spin };
             FlightPredict.ToApex(Held.Spec, r, _previewPath, 6f, false);
             SkyAim.KeepShare(_previewPath, from.y - 1f, PreviewShare);
@@ -358,15 +390,15 @@ namespace DiscGolf.Throwing
         {
             if (HoveringDisc != null) Destroy(HoveringDisc.gameObject);
             HoveringDisc = null;
+            if (Held != null) Destroy(Held.gameObject);
+            Held = null;
+            HidePreview();
         }
 
         void DropHeld(string why)
         {
+            if (Held != null) Debug.Log($"[DISX] {Mode}: {why}, disc returned to the bag");
             ClearHand();
-            if (Held == null) return;
-            Debug.Log($"[DISX] {Mode}: {why}, disc returned to the bag");
-            Destroy(Held.gameObject);
-            Held = null;
         }
 
         protected string PoseStatus =>
