@@ -93,6 +93,8 @@ wildlife comes in Phase 5. The hole 6 slot canyon is the bar everything else mus
   `DISX_SEEDS`, `DISX_TRACE`); `DiscGolf.EditorTools.DiscGolfSelfTest.PuttSweep` (expect every "quick press" putt
   IN and about 71 putts caught); `DiscGolf.EditorTools.DiscGolfFlightTest.Run` (flight physics, all PASS;
   `tools/flightlab/make.sh` builds the keyboard practice field for a PC); `DiscGolf.EditorTools.DiscGolfSwingTest.SwingSweep`.
+- `DiscGolf.EditorTools.DiscGolfPractice.BuildQuest` builds the practice field ("DISX Throwing", its own app id; output
+  `Builds/PICO-DISX-practice-quest.apk`): flat ground, for judging throws without the landscape. Its log stays on the headset as `practice-log.txt`.
 - Development builds show CPU/GPU frame time, draw calls, triangles, memory and world build time at
   the top of the diagnostics panel and log them every 10 s as `[DISX] Perf:`.
 - The C: drive is nearly full: keep installs and caches on D:. Ask Tim before each install.
