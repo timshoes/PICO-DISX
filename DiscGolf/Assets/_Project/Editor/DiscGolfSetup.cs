@@ -88,6 +88,13 @@ namespace DiscGolf.EditorTools
             finally { ApplyXRFeatures(XRTarget.Pico); AssetDatabase.SaveAssets(); } // PICO stays the default
         }
 
+        /// <summary>A Quest build of another scene (the practice field).</summary>
+        internal static bool BuildQuestScene(string scene, string fileName)
+        {
+            try { return Build(XRTarget.Quest, fileName, scene); }
+            finally { ApplyXRFeatures(XRTarget.Pico); AssetDatabase.SaveAssets(); }
+        }
+
         // ------------------------------------------------------------------ XR features per target
 
         public enum XRTarget { Pico, Quest }
@@ -184,7 +191,7 @@ namespace DiscGolf.EditorTools
 
         // ------------------------------------------------------------------ builds
 
-        static void Build(XRTarget target, string fileName)
+        static bool Build(XRTarget target, string fileName, string scene = ScenePath)
         {
             if (EditorUserBuildSettings.activeBuildTarget != BuildTarget.Android)
                 EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.Android, BuildTarget.Android);
@@ -196,7 +203,7 @@ namespace DiscGolf.EditorTools
             Directory.CreateDirectory(BuildDir);
             var options = new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
+                scenes = new[] { scene },
                 locationPathName = Path.Combine(BuildDir, fileName),
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,
@@ -206,6 +213,7 @@ namespace DiscGolf.EditorTools
             var s = report.summary;
             Debug.Log($"[DISX] Build {target}: {s.result}, {s.totalSize / (1024 * 1024)} MB, {s.totalErrors} errors, {s.totalTime} -> {s.outputPath}");
             if (Application.isBatchMode && s.result != BuildResult.Succeeded) EditorApplication.Exit(1);
+            return s.result == BuildResult.Succeeded;
         }
 
         static void EnsureSceneInBuild()
