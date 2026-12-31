@@ -115,8 +115,16 @@ namespace DiscGolf.Throwing
             return default;
         }
 
+        /// <summary>Samples further apart than this (s) are too few to measure a throw (under 20 a second).</summary>
+        public const double SlowestSamples = 0.05;
+
         Decision LetGo(double now)
         {
+            // Seconds between the last few samples: a stuttering headset can't show a swing.
+            int n = Mathf.Min(_track.Count, 9);
+            double gap = n >= 4 ? (_track.Last.T - _track[_track.Count - n].T) / (n - 1) : 0;
+            if (gap > SlowestSamples)
+                return new Decision { Kind = Kind.LetGo, Time = now, Opened = now, Noticed = now, DiscUp = Vector3.up, Problem = "The headset is running too slowly to measure\nthis throw. The disc is still with you." };
             if (_track.Count < 4 && _track.Count > 0 && now - _track.Last.T <= StaleAfter)
                 return new Decision { Kind = Kind.LetGo, Time = now, Opened = now, Noticed = now, DiscUp = Vector3.up, Problem = "Grip again to take the disc." };
             if (_track.Count < 4 || now - _track.Last.T > StaleAfter)

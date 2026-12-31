@@ -40,14 +40,16 @@ namespace DiscGolf.EditorTools
             var grass = Load("Grass"); var stripe = Load("Leaves"); var chalk = Load("Concrete");
             Box(course, "Ground", new Vector3(0f, -0.5f, 100f), new Vector3(400f, 1f, 500f), grass, true);
             // Mown bands and white lines every 10 m, so distance reads at a glance.
-            for (int d = 0; d < 120; d += 20) Box(course, $"Band {d}", new Vector3(0f, 0.004f, d + 5f), new Vector3(40f, 0.008f, 10f), stripe, false);
+            for (int d = 0; d < 120; d += 20) Box(course, $"Band {d}", new Vector3(0f, 0.01f, d + 5f), new Vector3(40f, 0.02f, 10f), stripe, false);
             for (int d = 0; d <= 120; d += 10)
             {
-                Box(course, $"Line {d}", new Vector3(0f, 0.01f, d), new Vector3(40f, 0.03f, 0.25f + d * 0.006f), chalk, false);
+                Box(course, $"Line {d}", new Vector3(0f, 0.02f, d), new Vector3(40f, 0.05f, 0.25f + d * 0.006f), chalk, false);
                 if (d > 0 && (d == 10 || d % 20 == 0)) Text(course, $"{d} m", new Vector3(-d * (0.45f - d * 0.0028f), 0.3f + d * 0.035f, d), 0.03f + d * 0.0045f, TextAnchor.LowerCenter);
             }
 
             Object.FindAnyObjectByType<Unity.XR.CoreUtils.XROrigin>().Camera.farClipPlane = 700f;
+            // Real throws only: pointing and pulling (for the emulator) would share the A and B buttons.
+            hub.Sources = hub.Sources.Where(x => !(x is CaddieThrowSource)).ToArray();
             var field = course.gameObject.AddComponent<PracticeField>();
             field.Hub = hub;
             field.Basket = basket;

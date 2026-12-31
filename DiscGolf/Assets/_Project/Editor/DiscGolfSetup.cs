@@ -79,13 +79,18 @@ namespace DiscGolf.EditorTools
         }
 
         [MenuItem("DiscGolf/Build/PICO APK")]
-        public static void BuildPico() => Build(XRTarget.Pico, "PICO-DISX-pico.apk");
+        public static void BuildPico() => FailIf(!Build(XRTarget.Pico, "PICO-DISX-pico.apk"));
+
+        /// <summary>Tell a batch run that the build failed, once the project's settings are back.</summary>
+        static void FailIf(bool failed) { if (failed && Application.isBatchMode) EditorApplication.Exit(1); }
 
         [MenuItem("DiscGolf/Build/Quest APK")]
         public static void BuildQuest()
         {
-            try { Build(XRTarget.Quest, "PICO-DISX-quest.apk"); }
+            bool ok = false;
+            try { ok = Build(XRTarget.Quest, "PICO-DISX-quest.apk"); }
             finally { ApplyXRFeatures(XRTarget.Pico); AssetDatabase.SaveAssets(); } // PICO stays the default
+            FailIf(!ok);
         }
 
         /// <summary>A Quest build of another scene (the practice field).</summary>
@@ -212,7 +217,6 @@ namespace DiscGolf.EditorTools
             BuildReport report = BuildPipeline.BuildPlayer(options);
             var s = report.summary;
             Debug.Log($"[DISX] Build {target}: {s.result}, {s.totalSize / (1024 * 1024)} MB, {s.totalErrors} errors, {s.totalTime} -> {s.outputPath}");
-            if (Application.isBatchMode && s.result != BuildResult.Succeeded) EditorApplication.Exit(1);
             return s.result == BuildResult.Succeeded;
         }
 

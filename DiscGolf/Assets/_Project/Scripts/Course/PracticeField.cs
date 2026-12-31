@@ -6,6 +6,7 @@ using DiscGolf.Throwing;
 using DiscGolf.World;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.XR;
 
 namespace DiscGolf.Course
 {
@@ -30,6 +31,7 @@ namespace DiscGolf.Course
         InputAction _move, _power;
         readonly Transform[] _markers = new Transform[12];
         int _next;
+        float _relayAt;
         string _logPath;
 
         void Awake()
@@ -39,7 +41,7 @@ namespace DiscGolf.Course
             {
                 _logPath = Path.Combine(Application.persistentDataPath, "practice-log.txt");
                 try { File.WriteAllText(_logPath, $"Practice field, {SystemInfo.deviceModel}, {System.DateTime.Now:yyyy-MM-dd HH:mm:ss}\n"); }
-                catch (IOException) { _logPath = null; }
+                catch (System.Exception) { _logPath = null; }
                 Application.logMessageReceived += Keep;
             }
             _move = new InputAction("Move basket", InputActionType.Button, "<XRController>/primaryButton");
@@ -57,9 +59,9 @@ namespace DiscGolf.Course
 
         void Keep(string message, string stack, LogType type)
         {
-            if (_logPath == null || (!message.StartsWith("[DISX]") && type != LogType.Exception)) return;
+            if (_logPath == null || (!message.StartsWith("[DISX]", System.StringComparison.Ordinal) && type != LogType.Exception)) return;
             try { File.AppendAllText(_logPath, $"{Time.realtimeSinceStartup:0.0}  {message}\n"); }
-            catch (IOException) { _logPath = null; }
+            catch (System.Exception) { _logPath = null; }
         }
 
         IEnumerator Start()
@@ -68,16 +70,26 @@ namespace DiscGolf.Course
             if (!Application.isEditor) DeviceQuality.ApplyRendering(DeviceQuality.Current);
             Hub.Landed += OnLanded;
             Lay();
-            // Wait for the headset to report where the head is, then turn the field to face it.
-            for (float t = 0f; t < 5f && (XRRig.Instance == null || XRRig.Instance.HeadPosition.y < 0.4f); t += Time.deltaTime) yield return null;
+            // Wait for the headset to show a picture and report where the head is, then face the field to it.
+            for (float t = 0f; t < 20f && (!XRRig.XRActive || XRRig.Instance == null || XRRig.Instance.HeadPosition.y < 0.4f); t += Time.deltaTime) yield return null;
             yield return new WaitForSeconds(1f);
             Lay();
+            var inputs = new System.Collections.Generic.List<XRInputSubsystem>();
+            SubsystemManager.GetSubsystems(inputs);
+            foreach (var i in inputs) i.trackingOriginUpdated += _ => _relayAt = Time.time + 0.3f;
         }
 
         void Update()
         {
             bool holding = Hub.ActiveSource != null && Hub.ActiveSource.IsBusy;
-            if (_move.WasPressedThisFrame() && !holding) { _distance = (_distance + 1) % BasketDistances.Length; Lay(); }
+            if (_move.WasPressedThisFrame() && !holding)
+            {
+                Hub.ClearDiscs();   // the field moves: nothing may be left flying over it or hanging in the basket
+                _distance = (_distance + 1) % BasketDistances.Length;
+                Lay();
+            }
+            // The player recentred the headset: face the field to them again.
+            if (_relayAt > 0f && Time.time > _relayAt && !holding) { _relayAt = 0f; Hub.ClearDiscs(); Lay(); }
             if (_power.WasPressedThisFrame() && !holding)
             {
                 Hub.PowerCalibration = Hub.PowerCalibration < 1.25f ? 1.5f : Hub.PowerCalibration < 1.75f ? 2f : 1f;
@@ -119,7 +131,10 @@ namespace DiscGolf.Course
 
         IEnumerator BackInBag(DiscFlight disc)
         {
+            int throws = Hub.ThrowCount;
             yield return new WaitForSeconds(BackInBagSeconds);
+            // Thrown again since: its next landing starts a new wait.
+            if (disc == null || (Hub.LastDisc == disc && Hub.ThrowCount != throws)) yield break;
             // Picked up again in the meantime: leave it in the hand.
             if (disc != null && disc.Current == DiscFlight.State.Resting) Destroy(disc.gameObject);
         }
