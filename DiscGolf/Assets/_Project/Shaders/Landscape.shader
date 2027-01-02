@@ -33,6 +33,7 @@ Shader "DiscGolf/Landscape"
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW
             #pragma shader_feature_local _SURFACES
+            #pragma multi_compile _ _DISX_LITE
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -73,6 +74,10 @@ Shader "DiscGolf/Landscape"
                 float3 positionCourse : TEXCOORD4;
                 half sheen : TEXCOORD5;        // how far a gust has bent this blade over (0..1)
                 half cloud : TEXCOORD6;        // drifting cloud shadow on the sun (1 open sun); per vertex, the clouds are ~150 m
+            #if defined(_DISX_LITE)
+                half4 haze : TEXCOORD7;        // Light tier: haze colour and amount, per vertex
+                half3 sh : TEXCOORD8;          // Light tier: sky light, per vertex (no bumps to bend it)
+            #endif
                 half4 color : COLOR;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
@@ -110,6 +115,10 @@ Shader "DiscGolf/Landscape"
                 o.flags = v.uv;
                 o.positionCourse = mul(_DisxCourseFromWorld, float4(o.positionWS, 1.0)).xyz;
                 o.cloud = DisxCloudShade(o.positionWS);
+            #if defined(_DISX_LITE)
+                o.haze = HazeAt(o.positionWS);
+                o.sh = SampleSH(o.normalWS);
+            #endif
                 return o;
             }
 
@@ -202,8 +211,118 @@ Shader "DiscGolf/Landscape"
             }
         #endif
 
+        #if defined(_DISX_LITE)
+            // Light tier (Quest 2): the same land in about a third of the work. Measured on Quest 2 the
+            // full ground was most of a 24 ms frame. Kept: the painted colour, the two detail scales, the
+            // big patches, sandstone bands, one scanned surface, sun, shadow, clouds, sky light, bounce,
+            // haze and the tone curve. Dropped: bumps, the near/far scan blend, the second scan look,
+            // streaks, flakes, moss, wet ground, pebbles and the sheen. Haze and sky light come from the
+            // vertex, where they change slowly anyway.
+            half4 FragLite(Varyings i)
+            {
+                float3 n = normalize(i.normalWS);
+                float3 p = i.positionCourse;
+                half3 base = i.color.rgb;
+                half foliage = saturate((base.g - max(base.r, base.b) * 1.08) * 9.0);
+                half sand = saturate((base.r - base.g * 1.2) * 7.0) * saturate((base.r - base.b * 1.5) * 7.0) * (1.0 - saturate(i.flags.x));
+                float steep = saturate((0.75 - n.y) * 3.0);
+                float2 uv = lerp(p.xz * _DetailScale, float2(p.x + p.z, p.y) * _DetailScale * 0.5, steep);
+                half d1 = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, uv).r;
+                half d2 = SAMPLE_TEXTURE2D(_DetailTex, sampler_DetailTex, uv * 0.13).r;
+                half detail = (d1 * 0.6 + d2 * 0.4) * 2.0 - 1.0;
+                half big = Patch(p.xz * 0.006) * 2.0 - 1.0;
+                half3 albedo = base * base * _ColourDepth;
+                half aLum = dot(albedo, half3(0.3, 0.55, 0.15));
+                albedo = lerp(aLum.xxx, albedo, 0.62);
+                albedo *= 1.0 + big * 0.10;
+                albedo.r += big * 0.035 * (foliage + 0.3);
+                albedo.b -= big * 0.02 * foliage;
+                float warp = (d2 * 2.0 - 1.0) * 1.6 + big * 2.5;
+                half strata = sin(p.y * 2.6 + warp) * 0.5 + 0.5;
+                half3 banded = albedo * lerp(0.80, 1.16, strata);
+                banded = lerp(banded, banded * half3(1.08, 0.95, 0.86), strata * 0.5);
+                albedo = lerp(albedo, banded, sand);
+                half3 bleedAlb = albedo;
+                albedo = lerp(albedo, albedo * 1.3 + half3(0.02, 0.025, 0.015), i.sheen * 0.7);
+                half notPad = i.flags.y > 9.5 ? 0.0 : 1.0;
+                half wall = saturate((0.8 - n.y) * 2.5);
+
+            #if defined(_SURFACES)
+                float id = floor(i.flags.y + 0.5);
+                albedo *= 1.0 + detail * _DetailStrength * (id > 9.5 ? 0.12 : 0.35);
+                if (id < 9.5)
+                {
+                    float3 nC = mul((float3x3)_DisxCourseFromWorld, n);
+                    float layer;
+                    if (id > 0.5) layer = id - 1.0;
+                    else
+                    {
+                        half mx = max(base.r, max(base.g, base.b)), mn = min(base.r, min(base.g, base.b));
+                        half grey = saturate((0.28 - (mx - mn) / max(mx, 1e-3)) * 5.0);
+                        half green = saturate((base.g - max(base.r, base.b) * 1.04) * 10.0);
+                        half jitter = big * 0.25;
+                        half dryTan = (base.r > base.g * 1.06 && mx > 0.42) ? 1.0 : 0.0;
+                        half t = max(steep * 1.6 - 0.2, grey * (1.0 - green) * 0.9);
+                        layer = t > 0.5 ? (sand > 0.45 ? 5.0 : (green > 0.25 ? 6.0 : 4.0))
+                                        : ((sand > 0.45 + jitter || dryTan > 0.5) ? 2.0 : (green > 0.3 + jitter ? 0.0 : (mx < 0.36 ? 3.0 : 2.0)));
+                    }
+                    int li = (int)layer;
+                    float s = 1.0 / Repeat[li];
+                    float3 an = abs(nC);
+                    half side = max(an.x, an.z);
+                    // Seen from above or from the side, with a short blend between (two samples only there).
+                    half wSide = saturate((side - an.y) * 4.0 + 0.5);
+                    float3 dpx = ddx(p), dpy = ddy(p);
+                    half3 g = 0;
+                    if (wSide < 0.99)
+                        { float2 tuv = p.xz * s; g += (SAMPLE_TEXTURE2D_ARRAY_GRAD(_Grain, sampler_Grain, p.xz * s, layer, dpx.xz * s, dpy.xz * s).rgb + 0.4 - SAMPLE_TEXTURE2D_ARRAY_LOD(_Grain, sampler_Grain, tuv, layer, 6.0).rgb) * (1.0 - wSide); }
+                    if (wSide > 0.01)
+                    {
+                        bool xSide = an.x > an.z;
+                        float2 suv = (xSide ? p.zy : p.xy) * s;
+                        float2 sx = (xSide ? dpx.zy : dpx.xy) * s, sy = (xSide ? dpy.zy : dpy.xy) * s;
+                        g += SAMPLE_TEXTURE2D_ARRAY_GRAD(_Grain, sampler_Grain, suv, layer, sx, sy).rgb * wSide;   // as the full shader: walls keep their own blotches
+                    }
+                    albedo *= max(1.0 + (g * 2.5 - 1.0) * Contrast[li], 0.05);
+                }
+            #else
+                albedo *= 1.0 + detail * _DetailStrength * lerp(1.0, 1.35, sand);
+            #endif
+                half4 land = LandAt(p);
+                half midN = Patch(p.xz * 0.031 + 0.3) * 0.6 + Patch(p.xz * 0.083 + 0.7) * 0.4;
+                albedo *= 1.0 + (midN - 0.5) * 0.45 * (1.0 - wall) * notPad;
+
+                float4 shadowCoord = TransformWorldToShadowCoord(i.positionWS);
+                Light sun = GetMainLight(shadowCoord);
+                half ndlRaw = dot(n, sun.direction);
+                half ndl = lerp(saturate(ndlRaw), saturate(ndlRaw * 0.6 + 0.4), foliage * 0.8);
+                half cloud = i.cloud;
+                half shadow = SunReach(sun.shadowAttenuation, land) * cloud;
+                half ao = lerp(0.45, 1.0, i.color.a);
+                half3 direct = sun.color * ndl * shadow;
+                half3 sky = i.sh * ao * lerp(0.75, 1.1, saturate(n.y * 0.5 + 0.5)) * SkyOpen(land);
+                half3 bounce;
+                if (_DisxLight.w > 0.5)
+                {
+                    half enclosed = 1.0 - land.g;
+                    half seeLand = saturate(0.5 - 0.5 * n.y) + enclosed * 0.5;
+                    half3 nbr = lerp(half3(0.20, 0.20, 0.14), min(bleedAlb, 0.9), 0.5 + 0.5 * enclosed);
+                    half feed = max(land.r, enclosed * 0.6) * cloud * saturate(sun.direction.y + 0.15);
+                    bounce = nbr * sun.color * (feed * seeLand * _DisxLight.x) * ao;
+                }
+                else bounce = half3(0.30, 0.24, 0.17) * saturate(-n.y * 0.7 + 0.3) * 0.35 * ao;
+                half3 c = albedo * (direct + sky + bounce);
+                c = lerp(c, i.haze.rgb, i.haze.a);
+                c = DisxTonemap(c, i.positionCS);
+                return half4(c, 1);
+            }
+        #endif
+
             half4 frag(Varyings i) : SV_Target
             {
+            #if defined(_DISX_LITE)
+                return FragLite(i);
+            #endif
                 float3 n = normalize(i.normalWS);
                 float3 p = i.positionCourse;
                 float3 dpx = ddx(p), dpy = ddy(p);

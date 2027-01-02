@@ -22,6 +22,17 @@ namespace DiscGolf.World
             Shader.SetGlobalVector(s_CloudDrift, new Vector4(dir.x * r.CloudDrift, dir.y * r.CloudDrift, 0f, 0f));
             float sheen = DeviceQuality.Current == DeviceQuality.Tier.Light ? 0f : r.StoneSheen;
             Shader.SetGlobalVector(s_Light, new Vector4(r.BounceLight, sheen, r.CreaseShade, 1f));
+            SetLiteGround(DeviceQuality.Current == DeviceQuality.Tier.Light);
         }
+
+        /// <summary>
+        /// The cheaper ground shader (Landscape.shader, _DISX_LITE): on for the Light tier. Measured on
+        /// Quest 2 (2 Jan 2027) the full ground took most of a 24 ms frame at 72 Hz's 13.9 ms budget.
+        /// </summary>
+        public static void SetLiteGround(bool on)
+        {
+            if (on) Shader.EnableKeyword(LiteKeyword); else Shader.DisableKeyword(LiteKeyword);
+        }
+        public const string LiteKeyword = "_DISX_LITE";
     }
 }

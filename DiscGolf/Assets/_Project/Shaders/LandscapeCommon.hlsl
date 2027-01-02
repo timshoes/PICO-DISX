@@ -104,7 +104,8 @@ half3 DisxSky(float3 dir, float3 toSun, half3 sunColor)
 
 // A shader that draws no haze (and has no _HazeColor or main light) defines DISX_NO_HAZE first.
 #ifndef DISX_NO_HAZE
-half3 ApplyHaze(half3 color, float3 positionWS)
+// The haze at a point as a colour and an amount (0..1), so a cheap shader can work it out per vertex.
+half4 HazeAt(float3 positionWS)
 {
     float3 toP = positionWS - GetCameraPositionWS();
     float d = length(toP);
@@ -125,7 +126,13 @@ half3 ApplyHaze(half3 color, float3 positionWS)
     }
     else
         tint = lerp(_HazeColor.rgb * half3(0.82, 0.92, 1.08), _HazeColor.rgb, saturate(d / (_HazeDistance * 2.5)));
-    return lerp(color, tint, saturate(h * strength));
+    return half4(tint, saturate(h * strength));
+}
+
+half3 ApplyHaze(half3 color, float3 positionWS)
+{
+    half4 hz = HazeAt(positionWS);
+    return lerp(color, hz.rgb, hz.a);
 }
 #endif
 

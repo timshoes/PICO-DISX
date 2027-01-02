@@ -92,8 +92,12 @@ namespace DiscGolf.Course
             Say("Turn toward where you'd like to play,\nthen pinch or pull a trigger");
             Debug.Log("[DISX] Arrival: room ready, choose a direction");
             // Automated performance runs (development builds, with a disx_autoplay file put there by adb):
-            // go straight into the valley, nobody needs to pinch.
-            if (Debug.isDebugBuild && System.IO.File.Exists(System.IO.Path.Combine(Application.persistentDataPath, "disx_autoplay")))
+            // go straight into the valley, nobody needs to pinch. disx_autoplay also starts the turning
+            // tour (PerfMonitor), so it is for unattended runs only; the frame-time test (disx_bisect)
+            // opens the valley without turning the player.
+            string files = Application.persistentDataPath;
+            if (Debug.isDebugBuild && (System.IO.File.Exists(System.IO.Path.Combine(files, "disx_autoplay"))
+                                       || System.IO.File.Exists(System.IO.Path.Combine(files, "disx_bisect"))))
                 StartCoroutine(Reveal());
         }
 
